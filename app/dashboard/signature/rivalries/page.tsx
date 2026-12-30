@@ -1,11 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { getRivalriesList } from "@/lib/rivalries/getRivalriesList";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
 import PageHeader from "@/components/ui/PageHeader";
-import Card from "@/components/ui/Card";
+
+export const metadata: Metadata = { title: "Rivalries" };
 
 export default function SignatureRivalriesPage() {
   return <Suspense fallback={<DashboardPageFallback />}><RivalriesPageContent /></Suspense>;
@@ -13,22 +15,20 @@ export default function SignatureRivalriesPage() {
 
 async function RivalriesPageContent() {
   const userId = getSessionUserId(await auth());
-  if (!userId) return <p className="text-sm text-neutral-400">Sign in to see your rivalries.</p>;
+  if (!userId) return <p className="text-sm text-ink-2">Sign in to see your rivalries.</p>;
   const rivalries = await getRivalriesList(userId);
-  return <div className="space-y-6 pb-12">
-    <PageHeader eyebrow="Rivalries" title="Repeated losses" description="Built entirely from your own game history — nothing here is visible to anyone but you." />
-    {rivalries.length === 0 ? <Card variant="dashed" className="text-xs text-neutral-500">No repeated losses to one opponent yet.</Card> : (
-      <ol className="grid gap-3 sm:grid-cols-2">
-        {rivalries.map((rivalry) => <li key={rivalry.opponentUsername.toLowerCase()}>
-          <Link href={`/dashboard/signature/rivalries/${encodeURIComponent(rivalry.opponentUsername)}`} className="block transition-colors hover:text-white">
-          <Card as="article" variant="muted" className="hover:bg-white/[0.04]">
-            <p className="text-sm text-neutral-100">vs {rivalry.opponentUsername}</p>
-            <p className="mt-1 text-xs text-neutral-500">{rivalry.wins}W {rivalry.losses}L {rivalry.draws}D</p>
-            <p className="mt-2 text-xs text-neutral-400">{rivalry.summary}</p>
-          </Card>
-          </Link>
-        </li>)}
-      </ol>
-    )}
+  return <div className="space-y-6">
+    <PageHeader title="Rivalries" description="Opponents who have beaten you more than once. Only you can see this." />
+    {rivalries.length === 0 ? <p className="border-y border-line py-14 text-sm text-ink-2">Nobody has beaten you twice yet.</p> : <ol className="divide-y divide-line border-y border-line">
+      {rivalries.map((rivalry) => <li key={rivalry.opponentUsername.toLowerCase()}>
+        <Link href={`/dashboard/signature/rivalries/${encodeURIComponent(rivalry.opponentUsername)}`} className="grid min-h-16 items-center gap-x-10 gap-y-2 py-4 text-sm hover:bg-ink/[0.03] sm:grid-cols-[14rem_minmax(0,1fr)_auto]">
+          <span className="font-semibold">{rivalry.opponentUsername}</span>
+          <span className="flex gap-1" aria-hidden="true">
+            {(["wins", "draws", "losses"] as const).flatMap((kind) => Array.from({ length: Math.min(rivalry[kind], 20) }, (_, index) => <span key={`${kind}-${index}`} className={`size-3.5 rounded-sm ${kind === "wins" ? "bg-baize" : kind === "losses" ? "bg-flag" : "bg-ink/25"}`} />))}
+          </span>
+          <span className="text-ink-2">Won {rivalry.wins}, lost {rivalry.losses}, drew {rivalry.draws}</span>
+        </Link>
+      </li>)}
+    </ol>}
   </div>;
 }

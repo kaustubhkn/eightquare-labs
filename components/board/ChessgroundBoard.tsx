@@ -7,7 +7,6 @@ import type { Config } from "chessground/config";
 import type { Key } from "chessground/types";
 
 import "chessground/assets/chessground.base.css";
-import "chessground/assets/chessground.brown.css";
 import "chessground/assets/chessground.cburnett.css";
 
 interface ChessgroundBoardProps {
@@ -117,7 +116,7 @@ export default function ChessgroundBoard({
   }, [fen, orientation, interactive, dests, lastMove]);
 
   const basePieces = ghostLayers?.length ? piecesBySquare(fen) : null;
-  return <div style={{ position: "relative", width: "min(480px, 100%)", aspectRatio: "1 / 1" }}>
+  return <div className="board-box" style={{ position: "relative", width: "100%", aspectRatio: "1 / 1" }}>
     <div ref={el} style={{ width: "100%", height: "100%" }} />
     {ghostLayers?.map((layer) => {
       const layerPieces = piecesBySquare(layer.fen);
@@ -126,24 +125,24 @@ export default function ChessgroundBoard({
       return <div key={layer.label} aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
         {changed.map((square) => <span key={square} style={{
           position: "absolute", ...squareOffset(square, orientation), width: "12.5%", height: "12.5%",
-          display: "grid", placeItems: "center", fontSize: "min(6vw, 32px)",
+          display: "grid", placeItems: "center", fontSize: "11cqi", lineHeight: 1,
           color: layer.tint, opacity: layer.opacity ?? 0.55,
           ...(layerPieces[square] ? {} : { boxSizing: "border-box", border: `3px solid ${layer.tint}`, borderRadius: "50%", transform: "scale(.48)" }),
         }}>{layerPieces[square] ? PIECE_GLYPH[layerPieces[square]] : null}</span>)}
       </div>;
     })}
-    <div aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 5, fontSize: "clamp(9px, 1.8vw, 12px)", fontWeight: 600, color: "rgba(255,255,255,.82)", textShadow: "0 1px 2px rgba(0,0,0,.9)" }}>
+    <div aria-hidden="true" className="board-coordinates" style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 5, fontSize: "11px", lineHeight: 1, fontWeight: 650, fontStretch: "84%" }}>
       {Array.from({ length: 8 }, (_, index) => {
         const rank = orientation === "white" ? 8 - index : index + 1;
-        return <span key={`rank-${rank}`} style={{ position: "absolute", left: 0, top: `${index * 12.5}%`, width: "12.5%", height: "12.5%", display: "flex", alignItems: "center", justifyContent: "flex-start", paddingLeft: "3px" }}>{rank}</span>;
+        return <span key={`rank-${rank}`} style={{ position: "absolute", left: 0, top: `${index * 12.5}%`, width: "12.5%", height: "12.5%", display: "flex", alignItems: "flex-start", justifyContent: "flex-start", padding: "4px 0 0 3px", color: index % 2 === 0 ? "var(--board-dark)" : "var(--board-light)" }}>{rank}</span>;
       })}
       {Array.from({ length: 8 }, (_, index) => {
         const file = orientation === "white" ? FILES[index] : FILES[7 - index];
-        return <span key={`file-${file}`} style={{ position: "absolute", left: `${index * 12.5}%`, bottom: 0, width: "12.5%", height: "12.5%", display: "flex", alignItems: "flex-end", justifyContent: "center", paddingBottom: "2px" }}>{file}</span>;
+        return <span key={`file-${file}`} style={{ position: "absolute", left: `${index * 12.5}%`, bottom: 0, width: "12.5%", height: "12.5%", display: "flex", alignItems: "flex-end", justifyContent: "flex-end", padding: "0 3px 3px 0", color: index % 2 === 0 ? "var(--board-light)" : "var(--board-dark)" }}>{file}</span>;
       })}
     </div>
     {ghostArrows && ghostArrows.length > 0 && <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", zIndex: 4 }}>
-      <defs>{ghostArrows.map((arrow, index) => <marker key={arrow.label} id={`${arrowId}-arrow-${index}`} markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto" markerUnits="strokeWidth">
+      <defs>{ghostArrows.map((arrow, index) => <marker key={arrow.label} id={`${arrowId}-arrow-${index}`} markerWidth="3.2" markerHeight="3.2" viewBox="0 0 5 5" refX="4" refY="2.5" orient="auto" markerUnits="strokeWidth">
         <path d="M 0 0 L 5 2.5 L 0 5 z" fill={arrow.tint} />
       </marker>)}</defs>
       {ghostArrows.map((arrow, index) => {
@@ -165,7 +164,7 @@ export default function ChessgroundBoard({
         const y1 = baseY1 + offsetY;
         const x2 = baseX2 + offsetX;
         const y2 = baseY2 + offsetY;
-        return <line key={arrow.label} x1={x1} y1={y1} x2={x2} y2={y2} stroke={arrow.tint} strokeWidth="1.2" strokeOpacity=".82" markerEnd={`url(#${arrowId}-arrow-${index})`} />;
+        return <line key={arrow.label} x1={x1} y1={y1} x2={x2} y2={y2} stroke={arrow.tint} strokeWidth="1.7" strokeOpacity=".88" markerEnd={`url(#${arrowId}-arrow-${index})`} />;
       })}
     </svg>}
   </div>;

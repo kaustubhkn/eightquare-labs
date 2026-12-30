@@ -1,27 +1,36 @@
 "use client";
 import { useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import Toggle from "@/components/ui/Toggle";
 
 type Preferences = { username: string; chessComUsername: string | null; historyProviders: "lichess" | "chesscom" | "both" };
 export default function HistoryPreferences() {
   const [value, setValue] = useState<Preferences>({ username: "", chessComUsername: "", historyProviders: "lichess" });
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => { void fetch("/api/account/preferences").then((r) => r.json()).then((v: Preferences) => setValue({ ...v, chessComUsername: v.chessComUsername ?? "" })); }, []);
+  useEffect(() => { void fetch("/api/account/preferences").then(async (r) => r.ok ? await r.json() as Preferences | null : null).then((v) => { if (v) setValue({ ...v, chessComUsername: v.chessComUsername ?? "" }); }).catch(() => setMessage("Your settings did not load. Refresh to try again.")); }, []);
   async function save() {
     setBusy(true); setMessage("");
     try {
       const response = await fetch("/api/account/preferences", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not save settings");
-      setValue(data); setMessage("History preference saved. Sync to import the selected games.");
+      setValue(data); setMessage("Saved. Sync to bring in these games.");
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)); }
     finally { setBusy(false); }
   }
-  return <section className="space-y-3 rounded-lg border border-white/10 p-4">
-    <h2 className="text-sm font-medium text-neutral-200">Game history sources</h2>
-    <div className="flex flex-wrap gap-2">{(["lichess", "chesscom", "both"] as const).map((source) => <Button key={source} type="button" variant={value.historyProviders === source ? "primary" : "ghost"} onClick={() => setValue({ ...value, historyProviders: source })}>{source === "chesscom" ? "Chess.com" : source === "both" ? "Both" : "Lichess"}</Button>)}</div>
-    <div className="grid gap-2 sm:grid-cols-2"><label className="text-xs text-neutral-400">Lichess username<input className="mt-1 w-full rounded border border-white/15 bg-black px-3 py-2 text-sm text-white" value={value.username} onChange={(e) => setValue({ ...value, username: e.target.value })} /></label><label className="text-xs text-neutral-400">Chess.com username<input className="mt-1 w-full rounded border border-white/15 bg-black px-3 py-2 text-sm text-white" value={value.chessComUsername ?? ""} onChange={(e) => setValue({ ...value, chessComUsername: e.target.value })} /></label></div>
-    <Button type="button" variant="primary" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save sources"}</Button>{message && <p role="status" className="text-xs text-neutral-400">{message}</p>}
-  </section>;
+  return <Card as="section" className="p-5">
+    <h3 className="font-semibold">Where your games come from</h3>
+    <Toggle ariaLabel="Game sources" className="mt-3" value={value.historyProviders} onChange={(historyProviders) => setValue({ ...value, historyProviders })}
+      options={[{ value: "lichess", label: "Lichess" }, { value: "chesscom", label: "Chess.com" }, { value: "both", label: "Both" }]} />
+    <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <label className="text-sm">Lichess username<input className="field mt-1.5" value={value.username} onChange={(e) => setValue({ ...value, username: e.target.value })} /></label>
+      <label className="text-sm">Chess.com username<input className="field mt-1.5" value={value.chessComUsername ?? ""} onChange={(e) => setValue({ ...value, chessComUsername: e.target.value })} /></label>
+    </div>
+    <div className="mt-4 flex flex-wrap items-center gap-3">
+      <Button type="button" size="md" onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+      {message && <p role="status" className="text-sm text-ink-2">{message}</p>}
+    </div>
+  </Card>;
 }

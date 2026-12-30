@@ -23,25 +23,25 @@ export default function AttemptSummary({
 }: AttemptSummaryProps) {
   return (
     <Card variant="muted" className="mt-2">
-      <h4 className="mb-2 font-medium">Attempt summary</h4>
+      <h4 className="mb-2 font-medium">How it went</h4>
 
-      <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-xs">
-        <span className="text-neutral-500">Original move:</span>
-        <span>{flag.moveNumber}. {flag.san} — {flag.timeSpentSec.toFixed(1)}s</span>
+      <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-sm">
+        <span className="text-ink-3">Original move:</span>
+        <span>{flag.moveNumber}. {flag.san}, {flag.timeSpentSec.toFixed(1)}s</span>
 
-        <span className="text-neutral-500">Your replay move:</span>
+        <span className="text-ink-3">Your replay move:</span>
         <span>
           {replaySan ?? "—"}
-          {replayTimeSec !== null ? ` — ${replayTimeSec.toFixed(1)}s` : ""}
+          {replayTimeSec !== null ? `, ${replayTimeSec.toFixed(1)}s` : ""}
         </span>
 
-        <span className="text-neutral-500">Outcome:</span>
+        <span className="text-ink-3">Outcome:</span>
         <span>{outcome}</span>
       </div>
 
       <div className="mt-3 flex gap-2">
         <Button onClick={onRetry} variant="primary">Retry</Button>
-        <Button onClick={onExit}>Exit replay</Button>
+        <Button onClick={onExit}>Back to review</Button>
       </div>
     </Card>
   );

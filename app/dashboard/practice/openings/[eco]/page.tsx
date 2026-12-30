@@ -1,13 +1,15 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { getOpeningDrilldown } from "@/lib/openings/getOpeningDrilldown";
 import { OpeningDrilldownClient } from "@/components/dashboard/OpeningDrilldownClient";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
+
+export const metadata: Metadata = { title: "Opening" };
 
 type OpeningDrilldownPageProps = { params: Promise<{ eco: string }> };
 
@@ -24,10 +26,11 @@ async function OpeningDrilldownPageContent({ params }: OpeningDrilldownPageProps
   if (!data) notFound();
   const initialNode = data.dangerMove ?? data.nodes[0] ?? null;
 
-  return <div className="space-y-6 pb-12">
-    <Link href="/dashboard/practice/openings" className="inline-flex text-xs text-neutral-400 hover:text-white">← Back to openings</Link>
-    <PageHeader eyebrow="Opening drill-down" title={data.openingName ?? data.eco} description={data.eco} />
-    <Button href={`/dashboard/games?${new URLSearchParams({ opening: data.eco, severity: "high" })}`}>See high-severity games in this opening</Button>
+  return <div className="space-y-6">
+    <PageHeader title={data.openingName ?? data.eco} description={<span className="notation">{data.eco}</span>} aside={<div className="flex flex-wrap gap-2">
+      <Button href="/dashboard/practice/openings" variant="ghost">All openings</Button>
+      <Button href={`/dashboard/games?${new URLSearchParams({ opening: data.eco, severity: "high" })}`}>Games with big mistakes</Button>
+    </div>} />
     <OpeningDrilldownClient nodes={data.nodes} initialNode={initialNode} />
   </div>;
 }

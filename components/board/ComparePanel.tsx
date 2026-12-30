@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import type { Key } from "chessground/types";
 import ChessgroundBoard from "@/components/board/ChessgroundBoard";
-import { useMaiaWorker } from "@/lib/maia/useMaiaWorker";
+import { useMaia } from "@/lib/ui/useMaia";
 import { rerankMoves } from "@/lib/maia/rerank";
 import { evalFen, evalFenMultiPv } from "@/lib/eval/stockfishEngine";
 import Card from "@/components/ui/Card";
@@ -57,7 +57,7 @@ export default function ComparePanel({ fen, playedSan, playerColor, maiaRating, 
   humanRating: number | null;
   cpLoss: number | null;
 }) {
-  const { infer } = useMaiaWorker(true);
+  const { infer } = useMaia(true);
   const [lines, setLines] = useState<CompareLine[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const movingColor = fen.split(" ")[1] === "b" ? "black" : "white";
@@ -80,7 +80,7 @@ export default function ComparePanel({ fen, playedSan, playerColor, maiaRating, 
       const engineMove = engineResult.status === "fulfilled" ? moveFromUci(fen, engineResult.value[0]?.uci ?? null) : null;
       const maiaMove = moveFromUci(fen, maiaResult.status === "fulfilled" ? maiaResult.value.baseTopMove?.uci ?? null : null);
       const candidates = [
-        { label: "Played", kind: "played" as const, move: playedMove },
+        { label: "You played", kind: "played" as const, move: playedMove },
         { label: "Stockfish", kind: "engine" as const, move: engineMove },
         { label: `Typical ${ratedSelf ?? "unknown"}-rated player`, kind: "maia" as const, move: maiaMove },
       ];
@@ -115,27 +115,26 @@ export default function ComparePanel({ fen, playedSan, playerColor, maiaRating, 
 
   return <section aria-label="Move comparison" className="space-y-4">
     <header>
-      <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300/80">Sliding Doors</p>
-      <h2 className="mt-1 text-lg font-medium">What happened vs. alternatives</h2>
-      <p className="mt-1 text-xs leading-5 text-neutral-500">Stockfish is an engine recommendation. Maia predicts typical play at the displayed rating; it is not your opponent.</p>
+      <h2 className="text-lg font-semibold">Three moves from here</h2>
+      <p className="mt-1 text-xs leading-5 text-ink-3">The move you played, the move Stockfish wanted, and the move a player at this rating usually makes. Further right is better for you.</p>
     </header>
-    {cpLoss !== null && <p className="text-xs text-amber-100">Saved analysis recorded {Math.round(cpLoss)} cp loss on the played move.</p>}
-    {error && <p role="status" className="text-xs text-amber-200">{error}</p>}
-    {!lines ? <p role="status" className="py-8 text-center text-sm text-neutral-400">Comparing Stockfish, Maia, and the played move…</p> : <>
-      <div className="relative h-8 rounded-lg border border-white/10 bg-gradient-to-r from-rose-950 via-neutral-800 to-emerald-950" aria-label="Resulting evaluation from your perspective">
-        <span className="absolute inset-y-0 left-1/2 w-px bg-white/40" />
+    {cpLoss !== null && <p className="text-xs text-warn">Your move cost {(cpLoss / 100).toFixed(1)} pawns.</p>}
+    {error && <p role="status" className="text-xs text-warn">{error}</p>}
+    {!lines ? <p role="status" className="py-8 text-center text-sm text-ink-2">Working out the three moves…</p> : <>
+      <div className="relative h-8 rounded-lg bg-well" aria-label="Resulting evaluation from your perspective">
+        <span className="absolute inset-y-0 left-1/2 w-px bg-ink/50" />
         {lines.map((line) => {
           const left = marker(line);
-          return left ? <span key={line.kind} className={`absolute top-0 h-full w-1 ${line.kind === "played" ? "bg-rose-400" : line.kind === "engine" ? "bg-sky-300" : "bg-pink-300"}`} style={{ left }} title={`${line.label}: ${line.cpForPlayer === null ? "unavailable" : `${line.cpForPlayer > 0 ? "+" : ""}${(line.cpForPlayer / 100).toFixed(2)} pawns for you`}`} /> : null;
+          return left ? <span key={line.kind} className={`absolute top-0 h-full w-1 ${line.kind === "played" ? "bg-flag" : line.kind === "engine" ? "bg-steel" : "bg-plum"}`} style={{ left }} title={`${line.label}: ${line.cpForPlayer === null ? "unavailable" : `${line.cpForPlayer > 0 ? "+" : line.cpForPlayer < 0 ? "−" : ""}${Math.abs(line.cpForPlayer / 100).toFixed(1)} for you`}`} /> : null;
         })}
       </div>
       <div className="grid gap-3 md:grid-cols-3">
         {lines.map((line) => <Card as="article" key={line.kind} variant="muted" className="p-3">
-          <p className="text-xs text-neutral-400">{line.label}</p>
-          {line.fen ? <div className="mt-2"><ChessgroundBoard fen={line.fen} orientation={playerColor} /></div> : <p className="mt-2 grid aspect-square place-items-center text-xs text-neutral-600">Move unavailable</p>}
-          <p className="mt-2 font-mono text-sm text-white">{line.san ?? "—"}</p>
-          <p className="mt-1 text-[11px] text-neutral-500">{line.cpForPlayer === null ? "Evaluation unavailable" : `${line.cpForPlayer > 0 ? "+" : ""}${(line.cpForPlayer / 100).toFixed(2)} pawns for you`}</p>
-          {line.kind === "maia" && <p className="mt-1 text-[10px] text-pink-300/80">Behavior prediction, not engine analysis.</p>}
+          <p className="text-xs text-ink-2">{line.label}</p>
+          {line.fen ? <div className="mt-2"><ChessgroundBoard fen={line.fen} orientation={playerColor} /></div> : <p className="mt-2 grid aspect-square place-items-center text-xs text-ink-3">Move unavailable</p>}
+          <p className="mt-2 notation text-sm text-ink">{line.san ?? "—"}</p>
+          <p className="mt-1 text-2xs text-ink-3">{line.cpForPlayer === null ? "Evaluation unavailable" : `${line.cpForPlayer > 0 ? "+" : line.cpForPlayer < 0 ? "−" : ""}${Math.abs(line.cpForPlayer / 100).toFixed(1)} for you`}</p>
+          {line.kind === "maia" && <p className="mt-1 text-2xs text-plum">A prediction from Maia, not engine advice</p>}
         </Card>)}
       </div>
     </>}

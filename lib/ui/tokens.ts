@@ -1,58 +1,30 @@
 /**
- * Dashboard token decisions (2026-11):
- * - primary / amber: primary actions and the active navigation state.
- * - positive / emerald: wins, improvements, and successful actions.
- * - negative / rose: losses, blunders, and warnings.
- * - info / sky: neutral information and supporting highlights.
- * - accentSecondary / violet: opponent-matched and mimic badges only.
- * All semantic surfaces use border-300/25, bg-300/10, text-100, hover bg-300/15.
- * Controls and cards use rounded-lg; status pills and circular icon buttons use rounded-full.
- * Control sizes are sm (px-3 py-1.5 text-xs) and md (px-4 py-2.5 text-sm).
+ * Colour values live in app/globals.css as CSS variables, once per theme.
+ * This file only says which token each meaning uses:
+ * - primary / baize: actions, the current place in the app, progress.
+ * - positive / baize: wins and improvement.
+ * - negative / flag red: flagged high-severity moves and losses. Nothing else.
+ * - warning / amber: medium severity and cautions about the data.
+ * - info / steel: low severity and Stockfish's suggestion.
+ * - accentSecondary / plum: Maia and opponent mimic.
  */
-
 export const semanticColors = {
-  primary: {
-    border: "border-amber-300/25",
-    background: "bg-amber-300/10",
-    text: "text-amber-100",
-    hover: "hover:bg-amber-300/15",
-  },
-  positive: {
-    border: "border-emerald-300/25",
-    background: "bg-emerald-300/10",
-    text: "text-emerald-100",
-    hover: "hover:bg-emerald-300/15",
-  },
-  negative: {
-    border: "border-rose-300/25",
-    background: "bg-rose-300/10",
-    text: "text-rose-100",
-    hover: "hover:bg-rose-300/15",
-  },
-  info: {
-    border: "border-sky-300/25",
-    background: "bg-sky-300/10",
-    text: "text-sky-100",
-    hover: "hover:bg-sky-300/15",
-  },
-  accentSecondary: {
-    border: "border-violet-300/25",
-    background: "bg-violet-300/10",
-    text: "text-violet-100",
-    hover: "hover:bg-violet-300/15",
-  },
+  primary: "bg-warn-wash text-warn",
+  positive: "bg-baize-wash text-baize",
+  negative: "bg-flag-wash text-flag",
+  info: "bg-steel-wash text-steel",
+  accentSecondary: "bg-plum-wash text-plum",
 } as const;
 
 export const radiusScale = {
-  control: "rounded-lg",
+  control: "rounded-md",
   card: "rounded-lg",
-  pill: "rounded-full",
-  circularIcon: "rounded-full",
+  pill: "rounded",
 } as const;
 
 export const controlSizes = {
-  sm: "px-3 py-1.5 text-xs",
-  md: "px-4 py-2.5 text-sm",
+  sm: "min-h-9 px-3 py-1.5 text-xs",
+  md: "min-h-11 px-4 py-2 text-sm",
 } as const;
 
 export type SemanticColor = keyof typeof semanticColors;

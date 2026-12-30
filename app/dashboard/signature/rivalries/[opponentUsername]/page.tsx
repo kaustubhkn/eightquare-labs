@@ -1,15 +1,17 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { getRivalryDetail } from "@/lib/rivalries/getRivalryDetail";
 import PageHeader from "@/components/ui/PageHeader";
-import Card from "@/components/ui/Card";
-import Pill from "@/components/ui/Pill";
+import Button from "@/components/ui/Button";
+import SectionHead from "@/components/ui/SectionHead";
 import BlindSpotHeatmap from "@/components/dashboard/BlindSpotHeatmap";
 import PositionSpar from "@/components/board/PositionSpar";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
+
+export const metadata: Metadata = { title: "Rivalry" };
 
 type RivalryDetailPageProps = { params: Promise<{ opponentUsername: string }> };
 
@@ -25,28 +27,29 @@ async function RivalryDetailPageContent({ params }: RivalryDetailPageProps) {
   const detail = await getRivalryDetail(userId, opponentUsername);
   if (!detail) notFound();
 
-  return <div className="space-y-6 pb-12">
-    <Link href="/dashboard/signature/rivalries" className="inline-flex text-xs text-neutral-400 hover:text-white">← Back to rivalries</Link>
-    <PageHeader eyebrow="Rivalry detail" title={`vs ${detail.opponentUsername}`} description={`${detail.wins}W ${detail.losses}L ${detail.draws}D · current streak: ${detail.streak?.count ?? 0} ${detail.streak?.result ?? "games"}`} />
-    <Card variant="muted" className="p-5">
-      <p className="text-xs uppercase tracking-widest text-neutral-500">Repeated flagged-move locations</p>
-      <p className="mb-4 mt-1 text-xs text-neutral-500">This is a destination distribution of persisted flagged moves, not a blunder rate. Unflagged moves and per-move clock data are not retained per opponent.</p>
-      <BlindSpotHeatmap data={detail.heatmap} />
-    </Card>
-    <Card variant="muted" className="p-5">
-      <p className="text-xs uppercase tracking-widest text-neutral-500">Openings against this opponent</p>
-      {detail.openings.length === 0 ? <p className="mt-3 text-xs text-neutral-500">No qualifying openings yet.</p> : (
-        <ol className="mt-4 divide-y divide-white/10">
-          {detail.openings.map((opening) => <li key={opening.eco ?? opening.name} className="flex justify-between gap-4 py-3 text-sm text-neutral-200"><span>{opening.name}</span><Pill variant={opening.badge === "danger" ? "negative" : opening.badge === "shaky" ? "primary" : "positive"}>{opening.badge} · {opening.gamesPlayed} games</Pill></li>)}
-        </ol>
-      )}
-    </Card>
-    {detail.effectiveRatingFires && <Pill variant="accentSecondary">Matchup history has enough rated games to inform opponent-specific spar.</Pill>}
-    {detail.dangerMove && <Card variant="muted" className="p-5">
-      <p className="text-xs uppercase tracking-widest text-neutral-500">Drill the worst flagged position</p>
-      <div className="mt-4 max-w-[420px]">
+  return <div className="space-y-12">
+    <PageHeader title={detail.opponentUsername} description={`Won ${detail.wins}, lost ${detail.losses}, drew ${detail.draws}.${detail.streak && detail.streak.count > 1 ? ` The last ${detail.streak.count} in a row were ${detail.streak.result === "loss" ? "losses" : detail.streak.result === "win" ? "wins" : "draws"}.` : ""}`} aside={<Button href="/dashboard/signature/rivalries" variant="ghost">All rivalries</Button>} />
+
+    {detail.dangerMove && <section className="grid items-start gap-x-12 gap-y-5 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] short:gap-x-6">
+      <div className="space-y-4">
         <PositionSpar fen={detail.dangerMove.fen} humanColor={detail.dangerMove.playerColor} maiaRating={detail.dangerMove.maiaRating} humanRating={detail.dangerMove.humanRating} opponentUsername={detail.dangerMove.opponentUsername} effectiveRatingFires={detail.effectiveRatingFires} resolution={{ gameId: detail.dangerMove.gameId, ply: detail.dangerMove.ply }} />
       </div>
-    </Card>}
+      <div>
+        <h2 className="text-lg font-semibold">Your worst moment against them</h2>
+        <p className="mt-1 text-sm text-ink-2">Play it again from here.{detail.effectiveRatingFires ? " You have played enough rated games for Maia to copy their style." : ""}</p>
+      </div>
+    </section>}
+
+    {detail.openings.length > 0 && <section>
+      <SectionHead title="Openings you play against them" />
+      <ol className="mt-4 divide-y divide-line border-y border-line">
+        {detail.openings.map((opening) => <li key={opening.eco ?? opening.name} className="flex min-h-12 items-center justify-between gap-4 text-sm"><span className="font-medium">{opening.name}</span><span className="text-ink-2">{opening.gamesPlayed} games, lost {Math.round(opening.lossRate * 100)}%</span></li>)}
+      </ol>
+    </section>}
+
+    <section>
+      <SectionHead title="Where your mistakes land">Squares your flagged moves went to in these games.</SectionHead>
+      <div className="mt-5"><BlindSpotHeatmap data={detail.heatmap} /></div>
+    </section>
   </div>;
 }

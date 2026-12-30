@@ -1,17 +1,19 @@
-"use client";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { connection } from "next/server";
+import DemoSignIn from "@/components/board/DemoSignIn";
+import EntryScreen from "@/components/board/EntryScreen";
+import LichessSignIn from "@/components/board/LichessSignIn";
+import { isDemoMode } from "@/lib/demo/mode";
 
-import { signIn } from "next-auth/react";
+export const metadata: Metadata = { title: "Sign in" };
 
 export default function LoginPage() {
-  return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-black text-white">
-      <h1 className="text-xl font-mono">eightsquare</h1>
-      <button
-        onClick={() => signIn("lichess", { callbackUrl: "/dashboard/home" })}
-        className="rounded border border-white px-4 py-2 font-mono text-sm hover:bg-white hover:text-black"
-      >
-        Sign in with Lichess
-      </button>
-    </main>
-  );
+  return <EntryScreen><Suspense fallback={<div className="mt-8 h-11" />}><SignInOptions /></Suspense></EntryScreen>;
+}
+
+async function SignInOptions() {
+  // Read when the page is requested, so one build can run with or without the demo.
+  await connection();
+  return isDemoMode ? <DemoSignIn /> : <LichessSignIn />;
 }

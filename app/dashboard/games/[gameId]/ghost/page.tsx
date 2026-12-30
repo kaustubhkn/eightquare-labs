@@ -1,18 +1,21 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { getGhostMoment } from "@/lib/ghost/getGhostMoment";
 import GhostReplay from "@/components/board/GhostReplay";
 import { getNearMisses } from "@/lib/ghost/getNearMisses";
-import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
+import GameFallback from "@/components/dashboard/GameFallback";
+import Button from "@/components/ui/Button";
 import PageHeader from "@/components/ui/PageHeader";
+
+export const metadata: Metadata = { title: "Worst moment" };
 
 type GhostReplayPageProps = { params: Promise<{ gameId: string }>; searchParams: Promise<{ ply?: string }> };
 
 export default function GhostReplayPage(props: GhostReplayPageProps) {
-  return <Suspense fallback={<DashboardPageFallback />}><GhostReplayPageContent {...props} /></Suspense>;
+  return <Suspense fallback={<GameFallback />}><GhostReplayPageContent {...props} /></Suspense>;
 }
 
 async function GhostReplayPageContent({ params, searchParams }: GhostReplayPageProps) {
@@ -32,9 +35,8 @@ async function GhostReplayPageContent({ params, searchParams }: GhostReplayPageP
   ]);
   if (!moment) notFound();
 
-  return <div className="space-y-6 pb-12">
-    <Link href={`/dashboard/games/${encodeURIComponent(gameId)}`} className="inline-flex text-xs text-neutral-400 hover:text-white">← Back to game</Link>
-    <PageHeader eyebrow="Ghost replay" title="The moment it went wrong" description={`Move ${Math.floor(moment.ply / 2) + 1}, vs ${moment.opponentUsername} · ${moment.cpLoss === null ? "forced-mate evaluation" : `${Math.round(moment.cpLoss)} cp loss`}`} />
-    <GhostReplay key={`${moment.gameId}:${moment.ply}`} moment={moment} nearMisses={nearMisses} />
+  return <div className="space-y-6">
+    <PageHeader title="The moment it went wrong" description={`Move ${Math.floor(moment.ply / 2) + 1} against ${moment.opponentUsername}${moment.cpLoss === null ? "" : `. It cost you ${(moment.cpLoss / 100).toFixed(1)} pawns`}.`} aside={<Button href={`/dashboard/games/${encodeURIComponent(gameId)}?ply=${moment.ply}`}>Full game</Button>} />
+    <div className="max-w-3xl"><GhostReplay key={`${moment.gameId}:${moment.ply}`} moment={moment} nearMisses={nearMisses} /></div>
   </div>;
 }

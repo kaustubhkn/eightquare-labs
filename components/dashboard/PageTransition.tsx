@@ -1,19 +1,16 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { ViewTransition, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
-export default function PageTransition({
-  children,
-  scope = "route",
-}: {
-  children: ReactNode;
-  scope?: "section" | "route";
-}) {
+/**
+ * The old page fades out while the navigation stays put. Whatever arrives in
+ * `.page` then animates itself in with CSS, so new content never waits for an
+ * animation to finish first.
+ */
+export default function PageTransition({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const segments = (pathname ?? "").split("/").filter(Boolean);
-  const transitionKey = scope === "section" ? segments[1] ?? "dashboard" : pathname ?? "dashboard";
-  const className = scope === "section" ? "dashboard-section-transition" : "dashboard-subroute-transition";
-
-  return <div key={transitionKey} className={className}>{children}</div>;
+  return <ViewTransition key={pathname} exit="page-out" default="none">
+    <div className="page">{children}</div>
+  </ViewTransition>;
 }

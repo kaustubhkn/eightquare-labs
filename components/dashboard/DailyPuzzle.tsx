@@ -7,7 +7,6 @@ import type { Key } from "chessground/types";
 import ChessgroundBoard from "@/components/board/ChessgroundBoard";
 import { evalFenMultiPv, type MultiPvLine } from "@/lib/eval/stockfishEngine";
 import type { DailyPuzzle as DailyPuzzleData } from "@/lib/puzzle/getDailyPuzzle";
-import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 
 type Status = "idle" | "checking" | "saving" | "correct" | "incorrect" | "error";
@@ -105,30 +104,33 @@ export default function DailyPuzzle({ puzzle }: { puzzle: DailyPuzzleData }) {
   }
 
   const interactive = prepared && !solved && status !== "checking" && status !== "saving" && !busySkipping;
-  return <Card variant="muted" className="p-5 sm:p-6">
-    <p className="text-xs text-neutral-400">Your {puzzle.severity}-severity missed move from a game against {puzzle.opponentUsername}.</p>
-    <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs text-neutral-400">
-      <input type="checkbox" checked={acceptNearEqual} onChange={(event) => setAcceptNearEqual(event.target.checked)} disabled={solved || status === "checking" || status === "saving"} />
-      Accept a top-five move within 0.25 pawns of Stockfish’s best
-    </label>
-    <div className="mx-auto mt-3 max-w-[320px]">
+  const busy = status === "checking" || status === "saving";
+  const message = prepareFailed ? "The engine could not start."
+    : status === "checking" ? "Checking your move…"
+    : status === "saving" ? "That's it. Saving…"
+    : status === "correct" ? "Solved. This position has left your queue."
+    : status === "incorrect" ? (acceptNearEqual ? "Not close enough to the best move. Try another." : "Not the best move. Try another.")
+    : status === "error" ? "That did not go through. Try again."
+    : !prepared ? "Setting up the engine…"
+    : `${puzzle.playerColor === "white" ? "White" : "Black"} to move`;
+
+  return <div className="grid items-center gap-x-12 gap-y-6 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] short:gap-x-6">
+    <div className="board-fit overflow-hidden rounded-lg">
       <ChessgroundBoard fen={boardFen} orientation={puzzle.playerColor} interactive={interactive} turnColor={puzzle.playerColor} dests={dests} onUserMove={(from, to) => void onUserMove(from, to)} />
     </div>
-    {!prepared && <p className="mt-3 min-h-5 text-center text-xs text-neutral-400" role="status">
-      {prepareFailed ? "Stockfish could not prepare this puzzle." : "Preparing Stockfish lines…"}
-    </p>}
-    {prepareFailed && <div className="mt-2 text-center">
-      <Button type="button" onClick={() => { setPrepareFailed(false); setPrepareAttempt((attempt) => attempt + 1); }}>Retry engine</Button>
-    </div>}
-    <p className="mt-3 min-h-5 text-center text-xs" aria-live="polite">
-      {status === "checking" && "Checking your move…"}
-      {status === "saving" && "Correct. Saving progress…"}
-      {status === "correct" && "Solved and saved."}
-      {status === "incorrect" && (acceptNearEqual ? "That move is outside Stockfish’s top-five 0.25-pawn margin. Try again." : "Not the engine’s top choice. Try again.")}
-      {status === "error" && "Could not complete that action. You can try again."}
-    </p>
-    <div className="mt-3 flex justify-center gap-3">
-      <Button type="button" onClick={() => void skip()} disabled={busySkipping || status === "checking" || status === "saving" || solved}>{busySkipping ? "Skipping…" : "Skip"}</Button>
+    <div>
+      <p role="status" aria-live="polite" className={`text-2xl font-semibold leading-tight ${status === "correct" ? "text-baize" : ""}`}>{message}</p>
+      <p className="mt-2 max-w-md text-sm text-ink-2">From your game against {puzzle.opponentUsername}. You missed something here.</p>
+      <label className="mt-6 flex max-w-md items-start gap-3 text-sm text-ink-2">
+        <input type="checkbox" className="mt-0.5" checked={acceptNearEqual} onChange={(event) => setAcceptNearEqual(event.target.checked)} disabled={solved || busy} />
+        Accept any move within a quarter of a pawn of the best one
+      </label>
+      <div className="mt-6 flex flex-wrap gap-2">
+        {prepareFailed && <Button type="button" variant="primary" size="md" onClick={() => { setPrepareFailed(false); setPrepareAttempt((attempt) => attempt + 1); }}>Start the engine again</Button>}
+        {solved
+          ? <Button type="button" variant="primary" size="md" onClick={() => router.refresh()}>Next puzzle</Button>
+          : <Button type="button" size="md" onClick={() => void skip()} disabled={busySkipping || busy}>{busySkipping ? "Skipping…" : "Skip this one"}</Button>}
+      </div>
     </div>
-  </Card>;
+  </div>;
 }

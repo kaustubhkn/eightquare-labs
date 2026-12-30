@@ -1,46 +1,52 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { startTransition, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { motion } from "framer-motion";
 import type { UserProfileCache } from "@/lib/profile-cache-types";
 import { loadProfile } from "@/lib/profile-cache";
+import { refreshProfile } from "@/lib/ui/analyseGames";
 import EarlyRead from "@/components/dashboard/EarlyRead";
 import LockedCard from "@/components/dashboard/LockedCard";
+import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
+import ChessgroundBoard from "@/components/board/ChessgroundBoard";
+import BoardTransition from "@/components/ui/BoardTransition";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
-import Pill from "@/components/ui/Pill";
-import Card from "@/components/ui/Card";
+import type { Key } from "chessground/types";
+
+interface LeadPosition { key: string; fen: string; playedUci: string; playerColor: "white" | "black" }
+
+const WEEKLY_GOAL = 7;
 
 interface HomeSummary {
   resolvedKeys: string[];
   weeklyResolvedCount: number;
   totalGames: number;
   evaluatedGames: number;
-  recentGames: Array<{
-    gameId: string;
-    opponentUsername: string;
-    result: string;
-    openingName: string | null;
-    playedAt: number | null;
-  }>;
 }
 
 function labelForFlagType(flagType: string): string {
   const labels: Record<string, string> = {
-    decision_error: "Unrecovered evaluation loss",
-    evaluation_cascade: "Multi-move evaluation loss",
-    collapse: "Fast-move collapse",
-    pattern_repeat: "Recurring weakness",
-    tilt_cascade: "Tilt cascade",
-    time_paradox: "Slow-move blunder",
+    decision_error: "You never recovered from it.",
+    evaluation_cascade: "It was one of several slips in a row.",
+    collapse: "You played it far faster than usual.",
+    pattern_repeat: "You have made this kind of mistake before.",
+    tilt_cascade: "It was one of several slips in a row.",
+    time_paradox: "You had already spent a long time on it.",
   };
-  return labels[flagType] ?? "Flagged evaluation loss";
+  return labels[flagType] ?? "";
+}
+
+// What Home last showed, so coming back to it is instant while it refreshes.
+let lastShown: { userId: string; profile?: UserProfileCache; summary?: HomeSummary; position?: LeadPosition } | null = null;
+function remember(userId: string, part: Omit<NonNullable<typeof lastShown>, "userId">) {
+  lastShown = { ...(lastShown?.userId === userId ? lastShown : null), userId, ...part };
 }
 
 export default function HomeScreen({ userId }: { userId: string }) {
-  const [profile, setProfile] = useState<UserProfileCache | null>(null);
-  const [summary, setSummary] = useState<HomeSummary | null>(null);
+  const [seen] = useState(() => lastShown?.userId === userId ? lastShown : null);
+  const [profile, setProfile] = useState<UserProfileCache | null>(seen?.profile ?? null);
+  const [summary, setSummary] = useState<HomeSummary | null>(seen?.summary ?? null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,7 +59,13 @@ export default function HomeScreen({ userId }: { userId: string }) {
     };
     window.addEventListener("eightsquare:profile-cache-refreshed", handleProfileRefresh);
     void loadProfile(userId).then((value) => {
-      if (active) setProfile(value);
+      if (active && !seen?.profile) startTransition(() => setProfile(value));
+      // The copy on this device paints first; the account has the last word.
+      return refreshProfile(userId).then((fresh) => {
+        const known = JSON.stringify(seen?.profile ?? value);
+        remember(userId, { profile: fresh });
+        if (active && known !== JSON.stringify(fresh)) startTransition(() => setProfile((current) => ({ ...fresh, pendingNewGamesCount: current?.pendingNewGamesCount ?? fresh.pendingNewGamesCount })));
+      }).catch((refreshError: unknown) => console.warn("Showing the saved copy of your profile:", refreshError));
     }).catch((loadError: unknown) => {
       if (active) setError(loadError instanceof Error ? loadError.message : String(loadError));
     });
@@ -61,7 +73,9 @@ export default function HomeScreen({ userId }: { userId: string }) {
       if (!response.ok) throw new Error(`Could not load Home data (${response.status}).`);
       return await response.json() as HomeSummary;
     }).then((value) => {
-      if (active) setSummary(value);
+      const known = JSON.stringify(seen?.summary);
+      remember(userId, { summary: value });
+      if (active && known !== JSON.stringify(value)) startTransition(() => setSummary(value));
     }).catch((loadError: unknown) => {
       if (active) setError(loadError instanceof Error ? loadError.message : String(loadError));
     });
@@ -69,7 +83,7 @@ export default function HomeScreen({ userId }: { userId: string }) {
       active = false;
       window.removeEventListener("eightsquare:profile-cache-refreshed", handleProfileRefresh);
     };
-  }, [userId]);
+  }, [userId, seen]);
 
   const unresolvedFlags = useMemo(() => {
     if (!profile || !summary) return [];
@@ -80,50 +94,80 @@ export default function HomeScreen({ userId }: { userId: string }) {
   }, [profile, summary]);
 
   const lead = unresolvedFlags[0];
-  const weekTotal = 7;
-  const weekDone = Math.min(summary?.weeklyResolvedCount ?? 0, weekTotal);
+  const leadKey = lead ? `${lead.internalGameId}:${lead.ply}` : null;
+  const [position, setPosition] = useState<LeadPosition | null>(seen?.position ?? null);
 
-  return <motion.main initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="mx-auto max-w-4xl space-y-8 pb-12">
-    <PageHeader eyebrow="Home" title="One position to face" description="Your highest-priority unresolved moment, followed by practice progress and recent games." aside={profile && profile.pendingNewGamesCount > 0 ? <Pill role="status" variant="primary"><Link href="/dashboard/signature#game-sync">{profile.pendingNewGamesCount} new Lichess games available · review sync</Link></Pill> : undefined} />
+  useEffect(() => {
+    if (!leadKey || seen?.position?.key === leadKey) return;
+    let active = true;
+    const [gameId, ply] = leadKey.split(":");
+    void fetch(`/api/position?${new URLSearchParams({ gameId: gameId!, ply: ply! })}`).then(async (response) => {
+      if (!response.ok) throw new Error(`Could not load the position (${response.status}).`);
+      return await response.json() as Omit<LeadPosition, "key">;
+    }).then((value) => {
+      const found = { key: leadKey, ...value };
+      remember(userId, { position: found });
+      if (active) startTransition(() => setPosition(found));
+    }).catch((loadError: unknown) => {
+      if (active) setError(loadError instanceof Error ? loadError.message : String(loadError));
+    });
+    return () => { active = false; };
+  }, [leadKey, userId, seen]);
 
-    {lead ? <Card variant="muted" className="space-y-5 border-l-2 border-l-rose-400/70 p-5 sm:p-6">
+  if (!profile || !summary) {
+    return error
+      ? <p role="alert" className="text-sm text-ink-2">{error} Refresh the page to try again.</p>
+      : <DashboardPageFallback />;
+  }
+
+  const leadPosition = position?.key === leadKey ? position : null;
+  const leadHref = lead ? `/dashboard/games/${encodeURIComponent(lead.internalGameId)}?ply=${lead.ply}` : "";
+  const cost = !lead ? "" : lead.cpLoss !== null
+    ? `It cost you ${(lead.cpLoss / 100).toFixed(1)} pawns.`
+    : lead.mateAfter !== null && lead.mateAfter < 0
+      ? `It allowed mate in ${Math.abs(lead.mateAfter)}.`
+      : `It gave up a mate in ${lead.mateBefore ?? "?"}.`;
+
+  return <div className="space-y-14">
+    {profile.pendingNewGamesCount > 0 && <p role="status" className="text-sm">
+      <Link href="/dashboard/account#game-sync" className="font-medium text-baize underline underline-offset-4">{profile.pendingNewGamesCount} new {profile.pendingNewGamesCount === 1 ? "game" : "games"} on Lichess. Sync now</Link>
+    </p>}
+
+    {lead ? <section className="grid items-center gap-x-12 gap-y-6 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] short:gap-x-6">
+      <Link href={leadHref} aria-label={`Open move ${lead.moveNumber} against ${lead.opponentUsername}`} className="board-fit block">
+        <BoardTransition><div className="overflow-hidden rounded-lg">{leadPosition
+          ? <ChessgroundBoard fen={leadPosition.fen} orientation={leadPosition.playerColor}
+              ghostArrows={[{ from: leadPosition.playedUci.slice(0, 2) as Key, to: leadPosition.playedUci.slice(2, 4) as Key, tint: "#d2311f", label: "Played" }]} />
+          : <div className="board-blank aspect-square" />}</div></BoardTransition>
+      </Link>
       <div>
-        <p className="text-xs uppercase tracking-[0.2em] text-neutral-500">Highest-severity unresolved moment</p>
-        <p className="mt-3 text-xl leading-8 text-neutral-100 sm:text-2xl">
-          {lead.result === "loss" ? `You lost to ${lead.opponentUsername}` : `In your game vs ${lead.opponentUsername}`} — {lead.san}, move {lead.moveNumber}, {lead.cpLoss === null ? lead.mateAfter !== null && lead.mateAfter < 0 ? `allowed mate in ${Math.abs(lead.mateAfter)}` : `gave up mate in ${lead.mateBefore ?? "?"}` : `${Math.round(lead.cpLoss)}cp loss`}.
+        <h1 className="title">Move {lead.moveNumber} against {lead.opponentUsername}. What would you play now?</h1>
+        <p className="mt-4 max-w-md text-base text-ink-2">
+          You played <span className="notation text-ink">{lead.san}</span>{lead.result === "loss" ? " and lost the game" : ""}. {cost} {labelForFlagType(lead.flagType)}
         </p>
-        <p className="mt-2 text-sm font-medium capitalize text-amber-200">{labelForFlagType(lead.flagType)}</p>
+        <div className="mt-7 flex flex-wrap gap-2">
+          <Button href={`${leadHref}&spar=1`} variant="primary" size="md">Play it again</Button>
+          <Button href={leadHref} size="md">See what happened</Button>
+        </div>
+        {unresolvedFlags.length > 1 && <p className="mt-6 text-sm text-ink-3">
+          <Link href="/dashboard/practice" className="underline decoration-line-strong underline-offset-4 hover:text-ink">{unresolvedFlags.length - 1} more {unresolvedFlags.length === 2 ? "position" : "positions"}</Link> waiting after this one.
+        </p>}
       </div>
-      <Button href={`/dashboard/games/${encodeURIComponent(lead.internalGameId)}?ply=${lead.ply}`} variant="primary" size="md">
-        Confront it
-      </Button>
-    </Card> : <Card className="border-l-2 border-l-emerald-400/60">
-      <p className="text-lg text-neutral-200">{profile && summary ? "No unresolved flagged moments right now." : "Your profile is loading from this device or the saved account."}</p>
-      {error && <p role="alert" className="mt-2 text-xs text-amber-200">{error}</p>}
-      {profile && !lead && <Link href="/dashboard/practice" className="mt-3 inline-flex text-sm text-amber-200 hover:text-white">Go to Practice →</Link>}
-    </Card>}
+    </section> : <PageHeader
+      title={summary.totalGames === 0 ? "Bring in your games" : "Nothing left to fix"}
+      description={summary.totalGames === 0 ? "Sync your Lichess history and the first position to work on will appear here." : "Every flagged position has been played through. New ones appear after your next games are analysed."}
+      aside={summary.totalGames === 0
+        ? <Button href="/dashboard/account#game-sync" variant="primary" size="md">Sync games</Button>
+        : <Button href="/dashboard/practice" size="md">Open practice</Button>} />}
+    {error && <p role="alert" className="text-sm text-warn">{error}</p>}
 
-    <LockedCard current={weekDone} total={weekTotal} label="Flagged positions drilled this week · weekly goal" />
-
-    {profile && <EarlyRead
-      flags={profile.flaggedMoments.map((flag) => ({ gameId: flag.internalGameId, phase: flag.gamePhase, cpLoss: flag.cpLoss }))}
-      evaluatedGames={summary?.evaluatedGames ?? 0}
-      totalGames={summary?.totalGames ?? 0}
-    />}
-
-    <Card>
-      <div className="flex items-center justify-between border-b border-white/10 pb-2">
-        <h2 className="text-xs uppercase tracking-[0.2em] text-neutral-500">Recent games</h2>
-        <Link href="/dashboard/games" className="text-xs text-neutral-400 hover:text-white">All games →</Link>
-      </div>
-      {summary?.recentGames.length ? <ul className="divide-y divide-white/[0.07]">
-        {summary.recentGames.map((game) => <li key={game.gameId}>
-          <Link href={`/dashboard/games/${encodeURIComponent(game.gameId)}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm hover:text-white">
-            <span className="text-neutral-200">vs {game.opponentUsername}<span className="ml-2 text-xs capitalize text-neutral-500">{game.result}</span></span>
-            <span className="text-xs text-neutral-500">{game.openingName ?? "Opening unavailable"}</span>
-          </Link>
-        </li>)}
-      </ul> : <p className="py-4 text-sm text-neutral-500">{summary ? "No games are saved yet." : "Recent games will appear here."}</p>}
-    </Card>
-  </motion.main>;
+    <div className="grid gap-x-12 gap-y-12 wide:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] short:gap-x-6">
+      <EarlyRead
+        flags={profile.flaggedMoments.map((flag) => ({ gameId: flag.internalGameId, phase: flag.gamePhase, cpLoss: flag.cpLoss }))}
+        evaluatedGames={summary.evaluatedGames}
+        totalGames={summary.totalGames}
+      />
+      <LockedCard current={summary.weeklyResolvedCount} total={WEEKLY_GOAL} label="Played through this week" />
+    </div>
+  </div>;
 }

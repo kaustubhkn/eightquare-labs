@@ -1,6 +1,7 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { getGhostMoment } from "@/lib/ghost/getGhostMoment";
@@ -10,8 +11,10 @@ import GhostReplay from "@/components/board/GhostReplay";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
 import PageHeader from "@/components/ui/PageHeader";
 import Button from "@/components/ui/Button";
-import Card from "@/components/ui/Card";
-import Pill from "@/components/ui/Pill";
+
+export const metadata: Metadata = { title: "Practice" };
+
+const NEXT_UP = 5;
 
 export default function PracticePage() {
   return <Suspense fallback={<DashboardPageFallback />}><DashboardPageContent /></Suspense>;
@@ -20,7 +23,7 @@ export default function PracticePage() {
 async function DashboardPageContent() {
   const session = await auth();
   const userId = getSessionUserId(session);
-  if (!userId) return <p className="text-sm text-neutral-400">Sign in to continue.</p>;
+  if (!userId) return <p className="text-sm text-ink-2">Sign in to continue.</p>;
 
   const [recentGame, progress, nearMisses] = await Promise.all([
     prisma.game.findFirst({
@@ -39,49 +42,53 @@ async function DashboardPageContent() {
   ]);
   const moment = recentGame ? await getGhostMoment(userId, recentGame.id) : null;
 
-  return <div className="space-y-6 pb-12">
-    <PageHeader eyebrow="Practice" title="Practice queue" description="Review unresolved flagged positions, then play them against Maia or an available opponent mimic." />
+  return <div className="space-y-8">
+    <PageHeader title="Positions to play again" description="Each one is a move that cost you. Win or draw from here and it leaves the queue." aside={<Button href="/dashboard/practice/daily" size="md">Daily puzzle</Button>} />
 
-    {moment ? <section>
-      <GhostReplay key={`${moment.gameId}:${moment.ply}`} moment={moment} nearMisses={nearMisses} />
-      <div className="mt-5">
-        <Button href={`/dashboard/games/${encodeURIComponent(moment.gameId)}/ghost?ply=${moment.ply}`} variant="primary" size="md">Start this spar</Button>
-      </div>
-    </section> : <Card variant="dashed" className="text-xs text-neutral-500">No flagged moments yet. Sync and analyze some games first.</Card>}
+    <div className="grid items-start gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1.35fr)_minmax(17.5rem,1fr)]">
+      {moment
+        ? <GhostReplay key={`${moment.gameId}:${moment.ply}`} moment={moment} nearMisses={nearMisses} />
+        : <div className="border-y border-line py-14">
+          <h2 className="text-lg font-semibold">No flagged moves yet</h2>
+          <p className="mt-1 text-sm text-ink-2">Sync your games and let the analysis finish. Your costliest moves will queue up here.</p>
+          <Button href="/dashboard/account#game-sync" variant="primary" className="mt-5">Sync games</Button>
+        </div>}
 
-    <Card>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs uppercase tracking-widest text-neutral-500">Your practice progress</p>
-          <h2 className="mt-1 text-lg font-medium text-neutral-100">{!progress.trackingAvailable ? "Progress tracking is unavailable" : progress.flagged ? `${progress.resolved} of ${progress.flagged} flagged positions marked resolved` : "No flagged positions yet"}</h2>
-        </div>
-        {progress.trackingAvailable && <p className="font-mono text-xs tabular-nums text-neutral-400">{progress.total} to revisit</p>}
-      </div>
-      {progress.trackingAvailable ? <>
-        <div className="mt-3 h-1.5 overflow-hidden rounded-lg bg-white/10" role="progressbar" aria-label="Personal flagged-position progress" aria-valuemin={0} aria-valuemax={Math.max(progress.flagged, 1)} aria-valuenow={progress.resolved}>
-          <div className="h-full rounded-lg bg-emerald-300 transition-[width]" style={{ width: `${progress.flagged ? (progress.resolved / progress.flagged) * 100 : 0}%` }} />
-        </div>
-        <p className="mt-2 text-[11px] leading-5 text-neutral-500">Personal checklist across Daily Puzzle and spar. A resolved marker tracks practice activity; it does not verify skill or whether Stockfish assist was used.</p>
-      </> : <p className="mt-2 text-[11px] leading-5 text-amber-200/80">The database is missing practice-tracking tables. Flagged positions remain available below; apply the pending Prisma migrations to restore progress and resolved-position tracking.</p>}
-    </Card>
+      <aside className="space-y-8 lg:sticky lg:top-6">
+        <section>
+          {progress.trackingAvailable ? <>
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="text-lg font-semibold">Played through</h2>
+              <span className="notation">{progress.resolved} of {progress.flagged}</span>
+            </div>
+            <div className="mt-3 h-2 overflow-hidden rounded-sm bg-ink/10" role="progressbar" aria-label="Flagged positions played through" aria-valuemin={0} aria-valuemax={Math.max(progress.flagged, 1)} aria-valuenow={progress.resolved}>
+              <div className="grow-x h-full bg-baize" style={{ width: `${progress.flagged ? (progress.resolved / progress.flagged) * 100 : 0}%` }} />
+            </div>
+          </> : <>
+            <h2 className="text-lg font-semibold">Progress is not being saved</h2>
+            <p className="mt-2 text-sm text-warn">The database is missing its practice tables. Apply the pending Prisma migrations to turn progress back on. You can still play every position.</p>
+          </>}
+        </section>
 
-    {progress.items.length > 0 && <Card>
-      <p className="text-xs uppercase tracking-widest text-neutral-500">Positions to revisit</p>
-      <p className="mt-1 text-xs text-neutral-500">Resolved positions are hidden from this list.</p>
-      <ol className="mt-3 divide-y divide-white/10">
-        {progress.items.map((item) => <li key={`${item.gameId}:${item.ply}`}>
-          <Link href={`/dashboard/games/${encodeURIComponent(item.gameId)}/ghost?ply=${item.ply}`} className="flex items-center justify-between gap-3 py-3 text-sm text-neutral-200 hover:text-white">
-            <span>{item.summary}</span>
-            <Pill variant={item.severity === "high" ? "negative" : item.severity === "medium" ? "primary" : "info"}>{item.severity}</Pill>
-          </Link>
-        </li>)}
-      </ol>
-      {progress.total > progress.items.length && <p className="mt-2 text-xs text-neutral-500">Showing {progress.items.length} of {progress.total} positions to revisit.</p>}
-    </Card>}
-
-    <p className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-neutral-500">
-      <Link href="/dashboard/practice/daily" className="hover:text-white">Try today&apos;s puzzle →</Link>
-      <Link href="/dashboard/signature" className="hover:text-white">View your dossier →</Link>
-    </p>
+        {progress.items.length > 0 && <section>
+          <h2 className="text-lg font-semibold">Next up</h2>
+          <ol className="mt-2 divide-y divide-line border-y border-line">
+            {progress.items.slice(0, NEXT_UP).map((item) => <li key={`${item.gameId}:${item.ply}`}>
+              <Link href={`/dashboard/games/${encodeURIComponent(item.gameId)}/ghost?ply=${item.ply}`} className="flex min-h-12 items-center gap-3 py-2 text-sm hover:bg-ink/[0.03]">
+                <span aria-hidden="true" className={`h-3 w-2.5 shrink-0 [clip-path:polygon(0_0,100%_35%,20%_70%,20%_100%,0_100%)] ${item.severity === "high" ? "bg-flag" : item.severity === "medium" ? "bg-warn" : "bg-steel"}`} />
+                <span className="min-w-0 flex-1">{queueLabel(item.summary)}<span className="sr-only">, {item.severity} severity</span></span>
+              </Link>
+            </li>)}
+          </ol>
+          {progress.total > NEXT_UP && <p className="mt-2 text-xs text-ink-3">{progress.total - NEXT_UP} more after these.</p>}
+        </section>}
+      </aside>
+    </div>
   </div>;
+}
+
+/** "decision error, move 24, vs. name" becomes "Move 24 against name". */
+function queueLabel(summary: string): string {
+  const match = /move (\d+), vs\. (.+)$/.exec(summary);
+  return match ? `Move ${match[1]} against ${match[2]}` : summary;
 }

@@ -62,40 +62,39 @@ export default function VerdictCard({
   const [pivotExpanded, setPivotExpanded] = useState(false);
 
   return (
-    <Card variant="muted" className="mb-2">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-        <strong>{flag.moveNumber}. {flag.san} · {FLAG_TYPE_LABEL[flag.flagType]}</strong>
-        <Pill variant={flag.severity === "high" ? "negative" : flag.severity === "medium" ? "primary" : "info"}>{SEVERITY_LABEL[flag.severity]}</Pill>
+    <Card as="article" className="p-4">
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="font-semibold"><span className="notation">{flag.moveNumber}. {flag.san}</span>{opponentLabel && <span className="ml-2 font-normal text-ink-3">{opponentLabel}</span>}</h3>
+        <Pill variant={flag.severity === "high" ? "negative" : flag.severity === "medium" ? "primary" : "info"}>{flag.cpLoss === null ? SEVERITY_LABEL[flag.severity] : `−${(flag.cpLoss / 100).toFixed(1)}`}</Pill>
       </div>
+      <p className="mt-2 text-sm text-ink-2">{formatSentence(flag)}</p>
+      <p className="mt-1 text-xs text-ink-3">
+        {FLAG_TYPE_LABEL[flag.flagType]}
+        {flag.timeSpentSec > 0 && `, played in ${flag.timeSpentSec.toFixed(1)}s`}
+        {(flag.evalConfidence === "degraded" || flag.evalConfidence === "degraded_mate_only") && ". Shallower analysis, treat as a hint"}
+      </p>
 
-      {opponentLabel && <div style={{ fontSize: 12, opacity: 0.8 }}>{opponentLabel}</div>}
-      <div style={{ fontSize: 13, margin: "6px 0" }}>{formatSentence(flag)}</div>
-      <div style={{ fontSize: 12, opacity: 0.8 }}>
-        {flag.cpLoss === null ? "Forced-mate evaluation" : `Eval loss: ${(flag.cpLoss / 100).toFixed(1)} pawns`}
-        {(flag.evalConfidence === "degraded" || flag.evalConfidence === "degraded_mate_only") && <> · lower-depth estimate; review with caution</>}
-        {flag.timeSpentSec > 0 && <> · played in {flag.timeSpentSec.toFixed(1)}s</>}
-      </div>
-
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Button type="button" onClick={onJump}>Jump to move</Button>
-        <Button type="button" onClick={onDismiss}>Dismiss</Button>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        <Button type="button" onClick={onJump}>Show</Button>
+        <Button type="button" variant="ghost" onClick={onDismiss}>Dismiss</Button>
         {onReplay && (
-          <Button type="button" onClick={onReplay}>Replay from here</Button>
+          <Button type="button" variant="primary" onClick={onReplay}>Play from here</Button>
         )}
         {opponentUsername && (
-          <Button type="button" onClick={() => setExpanded((v) => !v)}>
-            {expanded ? "Hide opponent profile" : "Show opponent profile"}
+          <Button type="button" variant="ghost" onClick={() => setExpanded((v) => !v)}>
+            {expanded ? "Hide opponent" : "About opponent"}
           </Button>
         )}
         {onLoadPivot && (
           <Button
             type="button"
+            variant="ghost"
             onClick={() => {
               setPivotExpanded((v) => !v);
               if (!pivotMove) onLoadPivot();
             }}
           >
-            {pivotExpanded ? "Hide pivot analysis" : "Show pivot analysis"}
+            {pivotExpanded ? "Hide turning point" : "Turning point"}
           </Button>
         )}
       </div>
@@ -105,7 +104,7 @@ export default function VerdictCard({
       )}
 
       {pivotExpanded && (
-        <div style={{ fontSize: 12, opacity: 0.85, marginTop: 6, paddingTop: 6, borderTop: "1px solid #333" }}>
+        <div className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-ink-2">
           {pivotMove === undefined || pivotMove === null ? (
             <div>{pivotLoading ? "Loading pivot analysis…" : "Pivot analysis unavailable for this flag."}</div>
           ) : (

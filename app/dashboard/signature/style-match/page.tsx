@@ -1,7 +1,7 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { prisma } from "@/lib/prisma";
 import { isStyleVector, PHASES, type MatchPhase, type PhaseVectorCalibration, type StyleVector, type VectorCalibration } from "@/lib/matching/vectorSchema";
@@ -11,6 +11,8 @@ import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback"
 import PageHeader from "@/components/ui/PageHeader";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
+
+export const metadata: Metadata = { title: "Style match" };
 
 const PAGE_SIZE = 10;
 
@@ -103,20 +105,18 @@ async function SignatureStyleMatchPageContent({ searchParams }: { searchParams: 
     : null;
   const profileReady = profiles.length === 90 && calibration !== null;
 
-  return <div className="space-y-7 pb-12">
-    <PageHeader eyebrow="Style analysis" title="Style Match" description="Choose a win to compare your opening, middlegame, and endgame style with the 30-player library. This view is wins-only; the comparison runs in your browser using saved moves and evaluation." aside={<span className="text-xs tabular-nums text-neutral-400">{totalStyleMatchGames.toLocaleString()} saved winning games</span>} />
-
-    {!profileReady && <Card role="status" className="border-amber-300/20 bg-amber-300/[0.04] text-xs text-amber-100">The style library is not available right now.</Card>}
+  return <div className="space-y-7">
+    <PageHeader title="Style match" description="Pick a win and see which of 30 famous players it most resembles, phase by phase." />
     {totalStyleMatchGames === 0 ? <Card variant="dashed" className="px-6 py-12 text-center">
-      <p className="text-lg">No wins in your archive yet</p>
-      <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-neutral-500">Sync your Lichess games from the Dossier. New wins will appear here as they are saved.</p>
-      <Button href="/dashboard/signature" variant="primary" className="mt-5">Open Signature →</Button>
+      <p className="text-lg">No wins saved yet</p>
+      <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-ink-3">Sync your games and your wins will appear here.</p>
+      <Button href="/dashboard/account#game-sync" variant="primary" className="mt-5">Sync games</Button>
     </Card> : <>
       <StyleMatchAnalysis games={games} profiles={profiles} calibration={profileReady ? calibration : null} />
-      {pages > 1 && <nav aria-label="Win pages" className="flex items-center justify-between border-t border-white/10 pt-4 text-sm">
-        {page > 1 ? <Link href={`/dashboard/signature/style-match?page=${page - 1}`} className="text-neutral-300 hover:text-white">← Newer wins</Link> : <span className="text-neutral-700">← Newer wins</span>}
-        <span className="text-xs tabular-nums text-neutral-500">Page {page} / {pages}</span>
-        {page < pages ? <Link href={`/dashboard/signature/style-match?page=${page + 1}`} className="text-neutral-300 hover:text-white">Older wins →</Link> : <span className="text-neutral-700">Older wins →</span>}
+      {pages > 1 && <nav aria-label="Win pages" className="flex items-center justify-between text-sm">
+        {page > 1 ? <Button size="md" href={`/dashboard/signature/style-match?page=${page - 1}`}>Newer</Button> : <Button size="md" disabled disabledCursor="default">Newer</Button>}
+        <span className="notation text-ink-2">{page} of {pages}</span>
+        {page < pages ? <Button size="md" href={`/dashboard/signature/style-match?page=${page + 1}`}>Older</Button> : <Button size="md" disabled disabledCursor="default">Older</Button>}
       </nav>}
     </>}
   </div>;

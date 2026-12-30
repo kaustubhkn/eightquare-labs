@@ -1,20 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Chess } from "chess.js";
 import type { Key } from "chessground/types";
 import ChessgroundBoard from "./ChessgroundBoard";
+import BoardTransition from "@/components/ui/BoardTransition";
 import GameReplay from "./GameReplay";
 import NearMisses from "./NearMisses";
 import PositionSpar from "./PositionSpar";
-import { useMaiaWorker } from "@/lib/maia/useMaiaWorker";
+import Disclosure from "@/components/ui/Disclosure";
+import { useMaia } from "@/lib/ui/useMaia";
 import { rerankMoves } from "@/lib/maia/rerank";
 import { evalFen, evalFenMultiPv, type EvalResult } from "@/lib/eval/stockfishEngine";
 import type { OpponentFeatures } from "@/lib/lichess/opponentFeatures";
 import type { GhostMoment } from "@/lib/ghost/getGhostMoment";
 import type { NearMissItem } from "@/lib/ghost/getNearMisses";
 import Button from "@/components/ui/Button";
+import Overlay from "@/components/ui/Overlay";
 import Card from "@/components/ui/Card";
 import Pill from "@/components/ui/Pill";
 import { generateEngineBaseline, generateMaiaVsEngine } from "@/lib/ghost/generateProgression";
@@ -124,7 +126,7 @@ function continuationPlyLabel(startingFen: string, ply: number, playerColor: "wh
 }
 
 export default function GhostReplay({ moment, nearMisses }: { moment: GhostMoment; nearMisses: NearMissItem[] }) {
-  const { infer } = useMaiaWorker(true);
+  const { infer } = useMaia(true);
   const [lines, setLines] = useState<ReplayLine[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showSpar, setShowSpar] = useState(false);
@@ -324,185 +326,174 @@ export default function GhostReplay({ moment, nearMisses }: { moment: GhostMomen
   }, [moment, infer, currentFen, currentPly, currentSan, maiaRating, opponentRating]);
 
   return <div>
-    {error && <p role="status" className="mb-4 text-sm text-amber-200">{error}. Available lines are shown below.</p>}
-    {invalidPly !== null && <p role="status" className="mb-3 text-xs text-amber-200">The saved move list is invalid at ply {invalidPly + 1}; replay stops before that move.</p>}
-    <div className="mx-auto max-w-[560px]">
-      <Card as="nav" aria-label="Game move navigation" className="mb-3 flex items-center justify-between px-3 py-2">
-        <span className="font-mono text-xs text-neutral-400">{currentPly === moment.moves.length ? "Game end" : `Move ${Math.floor(currentPly / 2) + 1} · ${movingColor} to move`} <span className="text-neutral-600">({currentPly}/{moment.moves.length})</span></span>
+    {error && <p role="status" className="mb-4 text-sm text-warn">{error}. Available lines are shown below.</p>}
+    {invalidPly !== null && <p role="status" className="mb-3 text-xs text-warn">The saved move list is invalid at ply {invalidPly + 1}; replay stops before that move.</p>}
+    <div>
+      <Card as="nav" aria-label="Game move navigation" className="board-fit mb-1 flex items-center justify-between !bg-transparent !p-0">
+        <span className="notation text-sm">{currentPly === moment.moves.length ? "End of the game" : `Move ${Math.floor(currentPly / 2) + 1}, ${movingColor} to move`}</span>
         <span className="flex gap-1">
           <Button type="button" variant="ghost" onClick={() => navigateToPly(Math.max(0, currentPly - 1))} disabled={currentPly === 0} aria-label="Previous move">←</Button>
           <Button type="button" variant="ghost" onClick={() => navigateToPly(Math.min(moment.moves.length, currentPly + 1))} disabled={currentPly >= moment.moves.length} aria-label="Next move">→</Button>
         </span>
       </Card>
-      {isGameFinished ? <>
-        <ChessgroundBoard fen={currentFen} orientation={moment.playerColor} />
-        <p role="status" className="mt-3 text-sm text-neutral-400">Game finished. There are no next moves to predict from this position.</p>
-      </> : !lines ? <><ChessgroundBoard fen={currentFen} orientation={moment.playerColor} /><p className="mt-3 text-xs text-neutral-400">Loading Stockfish and Maia choices…</p></> : <>
-      <ChessgroundBoard fen={currentFen} orientation={moment.playerColor}
-        ghostLayers={[
-          ...(lines[1]?.fen ? [{ fen: lines[1].fen, tint: "#60a5fa", label: "Stockfish" }] : []),
-          ...(lines[2]?.fen && lines[2].fen !== lines[1]?.fen ? [{ fen: lines[2].fen, tint: "#f472b6", label: "Maia" }] : []),
-        ]}
-        ghostArrows={[
-          ...(lines[1]?.from && lines[1]?.to ? [{ from: lines[1].from, to: lines[1].to, tint: "#60a5fa", label: "Stockfish" }] : []),
-          ...(lines[2]?.from && lines[2]?.to ? [{ from: lines[2].from, to: lines[2].to, tint: "#f472b6", label: "Maia" }] : []),
-        ]} />
+      <BoardTransition><div className="board-fit overflow-hidden rounded-lg">
+        <ChessgroundBoard fen={currentFen} orientation={moment.playerColor}
+          ghostLayers={isGameFinished || !lines ? undefined : [
+            ...(lines[1]?.fen ? [{ fen: lines[1].fen, tint: "#2474b8", label: "Stockfish" }] : []),
+            ...(lines[2]?.fen && lines[2].fen !== lines[1]?.fen ? [{ fen: lines[2].fen, tint: "#9a3fb0", label: "Maia" }] : []),
+          ]}
+          ghostArrows={isGameFinished || !lines ? undefined : [
+            ...(lines[1]?.from && lines[1]?.to ? [{ from: lines[1].from, to: lines[1].to, tint: "#2474b8", label: "Stockfish" }] : []),
+            ...(lines[2]?.from && lines[2]?.to ? [{ from: lines[2].from, to: lines[2].to, tint: "#9a3fb0", label: "Maia" }] : []),
+          ]} />
+      </div></BoardTransition>
+      {isGameFinished ? <p role="status" className="mt-3 text-sm text-ink-2">The game ended here.</p>
+        : !lines ? <p role="status" className="mt-3 text-sm text-ink-2">Working out the best move…</p> : <>
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-        <p className="text-sky-300"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-lg bg-sky-400" />Stockfish: <strong>{lines[1]?.san ?? "unavailable"}</strong></p>
-        <p className="text-amber-200"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-lg bg-amber-300" />Typical {maiaRating ?? "unknown"}-rated player: <strong>{lines[2]?.san ?? "unavailable"}</strong> <span className="text-xs text-neutral-500">(base Maia prediction)</span></p>
+        <p className="text-steel"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-steel" />Stockfish: <strong>{lines[1]?.san ?? "unavailable"}</strong></p>
+        <p className="text-plum"><span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm bg-plum" />Usual at {maiaRating ?? "your rating"}: <strong>{lines[2]?.san ?? "unavailable"}</strong></p>
       </div>
-      <p className="mt-2 text-xs text-neutral-500">{currentSan ? `Game move: ${currentSan}.` : "No game move from this position."} {predictionsAgree ? "Stockfish and Maia agree on this move; both colored arrows mark the shared prediction." : "Blue arrow and ghost piece show Stockfish's top move; pink arrow and ghost piece show Maia's behavior prediction."} A ghost piece marks its hypothetical destination.</p>
+      <p className="mt-2 text-xs text-ink-3">{currentSan ? `${movingColor === moment.playerColor ? "You" : moment.opponentUsername} played ${currentSan}.` : "The game ended here."} {predictionsAgree ? "Stockfish and Maia both choose this move." : "The blue arrow is Stockfish's move. The purple arrow is what Maia expects from a player at this rating."}</p>
       {!isGameFinished && <div className="mt-3 flex justify-end">
         <span className="flex gap-2">
-          {currentPly === moment.ply && <Button type="button" onClick={() => setAutopsyOpen(true)}>Blunder Autopsy card</Button>}
-          <Button type="button" onClick={() => setCompareOpen(true)}>Compare boards</Button>
+          {currentPly === moment.ply && <Button type="button" onClick={() => setAutopsyOpen(true)}>Share this moment</Button>}
+          <Button type="button" onClick={() => setCompareOpen(true)}>Compare side by side</Button>
         </span>
       </div>}
       </>}
     </div>
-    {autopsyOpen && typeof document !== "undefined" && createPortal(
-      <div className="ghost-share-overlay fixed inset-0 z-[1200] overflow-y-auto bg-black/85 p-4 sm:p-8" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAutopsyOpen(false); }}>
-        <Card as="section" variant="muted" className="mx-auto my-4 max-w-3xl bg-[#10100f] p-5 text-white shadow-2xl sm:p-8">
+    {autopsyOpen && <Overlay className="ghost-share-overlay" label="Share this moment" onClose={() => setAutopsyOpen(false)}>
+        <Card as="section" variant="muted" className="mx-auto my-4 max-w-3xl bg-sheet p-5 text-ink shadow-lift sm:p-8">
           <div className="mb-5 flex justify-end gap-2 ghost-share-controls">
             <Button type="button" onClick={() => window.print()} variant="primary">Print / save PDF</Button>
             <Button type="button" onClick={() => setAutopsyOpen(false)}>Close</Button>
           </div>
-          <article className="ghost-autopsy-card grid gap-6 sm:grid-cols-[minmax(0,1fr)_minmax(220px,0.8fr)] sm:items-center">
+          <article className="ghost-autopsy-card grid gap-6 sm:grid-cols-[minmax(0,1fr)_minmax(14rem,0.8fr)] sm:items-center">
             <div>
-              <p className="text-[10px] uppercase tracking-[0.28em] text-emerald-300">EightSquare · Blunder Autopsy</p>
               <h2 className="mt-3 text-3xl font-semibold">The moment it went wrong</h2>
-              <p className="mt-2 text-sm text-neutral-400">Move {Math.floor(moment.ply / 2) + 1} · vs {moment.opponentUsername}</p>
-              <div className="mt-6 border-t border-white/10 pt-4">
-                <p className="text-xs text-neutral-500">Played move</p>
-                <p className="mt-1 font-mono text-xl">{moment.playedSan}</p>
-                <p className="mt-4 text-xs text-neutral-500">Saved evaluation loss</p>
-                <p className="mt-1 text-2xl font-semibold text-amber-200">{moment.cpLoss === null
+              <p className="mt-2 text-sm text-ink-2">Move {Math.floor(moment.ply / 2) + 1} against {moment.opponentUsername}</p>
+              <div className="mt-6 border-t border-line pt-4">
+                <p className="text-xs text-ink-3">Played move</p>
+                <p className="mt-1 notation text-xl">{moment.playedSan}</p>
+                <p className="mt-4 text-xs text-ink-3">Saved evaluation loss</p>
+                <p className="mt-1 text-2xl font-semibold text-warn">{moment.cpLoss === null
                   ? moment.mateAfter !== null && moment.mateAfter < 0
                     ? `Mate in ${Math.abs(moment.mateAfter)} against you`
                     : moment.mateBefore !== null && moment.mateBefore > 0
                       ? `Missed mate in ${moment.mateBefore}`
                       : "Mate evaluation changed"
                   : `${Math.round(moment.cpLoss)} cp`}</p>
-                <p className="mt-4 text-xs text-sky-200">Stockfish: {lines?.[1]?.san ?? "Unavailable"}</p>
-                <p className="mt-1 text-xs text-pink-200">Maia: {lines?.[2]?.san ?? "Unavailable"} <span className="text-neutral-500">(behavior prediction)</span></p>
+                <p className="mt-4 text-xs text-steel">Stockfish: {lines?.[1]?.san ?? "Unavailable"}</p>
+                <p className="mt-1 text-xs text-plum">Maia: {lines?.[2]?.san ?? "Unavailable"} <span className="text-ink-3">(behavior prediction)</span></p>
               </div>
             </div>
-            <div className="mx-auto w-full max-w-[340px]">
+            <div className="mx-auto w-full max-w-[21rem]">
               <ChessgroundBoard fen={moment.fenBefore} orientation={moment.playerColor}
                 ghostLayers={[
-                  ...(lines?.[1]?.fen ? [{ fen: lines[1].fen, tint: "#60a5fa", label: "Stockfish" }] : []),
-                  ...(lines?.[2]?.fen && lines[2].fen !== lines[1]?.fen ? [{ fen: lines[2].fen, tint: "#f472b6", label: "Maia" }] : []),
+                  ...(lines?.[1]?.fen ? [{ fen: lines[1].fen, tint: "#2474b8", label: "Stockfish" }] : []),
+                  ...(lines?.[2]?.fen && lines[2].fen !== lines[1]?.fen ? [{ fen: lines[2].fen, tint: "#9a3fb0", label: "Maia" }] : []),
                 ]}
                 ghostArrows={[
-                  ...(lines?.[1]?.from && lines[1]?.to ? [{ from: lines[1].from, to: lines[1].to, tint: "#60a5fa", label: "Stockfish" }] : []),
-                  ...(lines?.[2]?.from && lines[2]?.to ? [{ from: lines[2].from, to: lines[2].to, tint: "#f472b6", label: "Maia" }] : []),
+                  ...(lines?.[1]?.from && lines[1]?.to ? [{ from: lines[1].from, to: lines[1].to, tint: "#2474b8", label: "Stockfish" }] : []),
+                  ...(lines?.[2]?.from && lines[2]?.to ? [{ from: lines[2].from, to: lines[2].to, tint: "#9a3fb0", label: "Maia" }] : []),
                 ]} />
             </div>
           </article>
-          <p className="mt-6 border-t border-white/10 pt-4 text-[10px] text-neutral-500">Stockfish is an engine recommendation. Maia is a rating-conditioned behavior prediction.</p>
+          <p className="mt-6 border-t border-line pt-4 text-2xs text-ink-3">Stockfish is an engine recommendation. Maia is a rating-conditioned behavior prediction.</p>
         </Card>
-      </div>,
-      document.body,
-    )}
-    {compareOpen && typeof document !== "undefined" && createPortal(
-      <div className="ghost-share-overlay fixed inset-0 z-[1000] overflow-y-auto bg-black/85 p-3 sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setCompareOpen(false); }}>
-        <Card as="section" role="dialog" aria-modal="true" aria-labelledby="ghost-compare-title" variant="muted" className="mx-auto my-8 max-w-6xl bg-[#11110f] p-4 shadow-2xl sm:p-6">
-          <div className="mb-4 flex items-center justify-between gap-4">
-            <div><h2 id="ghost-compare-title" className="text-sm font-medium text-white">Sliding Doors · What happened vs. alternatives</h2><p className="mt-1 text-xs text-neutral-500">Compare the resulting positions from your perspective. Maia is a typical player at the shown rating, not your specific opponent.</p></div>
+      </Overlay>}
+    {compareOpen && <Overlay className="ghost-share-overlay" labelledBy="ghost-compare-title" onClose={() => setCompareOpen(false)}>
+        <Card as="section" variant="muted" className="mx-auto my-8 max-w-6xl bg-sheet p-4 shadow-lift sm:p-6">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+            <div><h2 id="ghost-compare-title" className="text-sm font-medium text-ink">Three moves from here</h2><p className="mt-1 text-xs text-ink-3">Compare the resulting positions from your perspective. Maia is a typical player at the shown rating, not your specific opponent.</p></div>
             <span className="flex gap-2 ghost-share-controls"><Button type="button" onClick={() => window.print()} variant="primary">Print / save PDF</Button><Button type="button" onClick={() => setCompareOpen(false)}>Close</Button></span>
           </div>
           <Card as="nav" aria-label="Game move navigation" className="mb-4 flex items-center justify-between px-3 py-2">
-            <span className="font-mono text-xs text-neutral-400">{currentPly === moment.moves.length ? "Game end" : `Move ${Math.floor(currentPly / 2) + 1} · ${movingColor} to move`} <span className="text-neutral-600">({currentPly}/{moment.moves.length})</span></span>
+            <span className="notation text-sm">{currentPly === moment.moves.length ? "End of the game" : `Move ${Math.floor(currentPly / 2) + 1}, ${movingColor} to move`}</span>
             <span className="flex gap-1">
               <Button type="button" variant="ghost" onClick={() => navigateToPly(Math.max(0, currentPly - 1))} disabled={currentPly === 0} aria-label="Previous move">←</Button>
               <Button type="button" variant="ghost" onClick={() => navigateToPly(Math.min(moment.moves.length, currentPly + 1))} disabled={currentPly >= moment.moves.length} aria-label="Next move">→</Button>
             </span>
           </Card>
           {isGameFinished ? <>
-            <div className="mx-auto max-w-[560px]"><ChessgroundBoard fen={currentFen} orientation={moment.playerColor} /></div>
-            <p role="status" className="py-6 text-center text-sm text-neutral-400">Game finished. There are no next moves to predict from this position.</p>
-          </> : !lines ? <p className="py-12 text-center text-sm text-neutral-400">Loading Stockfish and Maia choices…</p> : <>
-          <div className="ghost-compare-start-board mx-auto mb-5 max-w-[560px]">
+            <div className="mx-auto max-w-[35rem]"><ChessgroundBoard fen={currentFen} orientation={moment.playerColor} /></div>
+            <p role="status" className="py-6 text-center text-sm text-ink-2">Game finished. There are no next moves to predict from this position.</p>
+          </> : !lines ? <p className="py-12 text-center text-sm text-ink-2">Working out the best move…</p> : <>
+          <div className="ghost-compare-start-board mx-auto mb-5 max-w-[35rem]">
             <ChessgroundBoard fen={currentFen} orientation={moment.playerColor}
               ghostLayers={[
-                ...(lines[1]?.fen ? [{ fen: lines[1].fen, tint: "#60a5fa", label: "Stockfish" }] : []),
-                ...(lines[2]?.fen && lines[2].fen !== lines[1]?.fen ? [{ fen: lines[2].fen, tint: "#f472b6", label: "Maia" }] : []),
+                ...(lines[1]?.fen ? [{ fen: lines[1].fen, tint: "#2474b8", label: "Stockfish" }] : []),
+                ...(lines[2]?.fen && lines[2].fen !== lines[1]?.fen ? [{ fen: lines[2].fen, tint: "#9a3fb0", label: "Maia" }] : []),
               ]}
               ghostArrows={[
-                ...(lines[1]?.from && lines[1]?.to ? [{ from: lines[1].from, to: lines[1].to, tint: "#60a5fa", label: "Stockfish" }] : []),
-                ...(lines[2]?.from && lines[2]?.to ? [{ from: lines[2].from, to: lines[2].to, tint: "#f472b6", label: "Maia" }] : []),
+                ...(lines[1]?.from && lines[1]?.to ? [{ from: lines[1].from, to: lines[1].to, tint: "#2474b8", label: "Stockfish" }] : []),
+                ...(lines[2]?.from && lines[2]?.to ? [{ from: lines[2].from, to: lines[2].to, tint: "#9a3fb0", label: "Maia" }] : []),
               ]} />
           </div>
           <div className="ghost-compare-lines grid gap-4 md:grid-cols-3">
             {lines.map((line, index) => <Card key={line.label} variant="muted" className={`p-3 ${index === 2 ? "ghost-compare-maia" : ""}`}>
-              <p className="text-xs text-neutral-400">{line.label}</p>
-              {line.fen ? <div className="mt-2"><ChessgroundBoard fen={line.fen} orientation={moment.playerColor} /></div> : <p className="mt-2 aspect-square content-center text-xs text-neutral-600">Unavailable</p>}
-              <p className="mt-2 font-mono text-sm text-white">{line.san ?? "—"}</p>
-              {line.detail && <p className="mt-1 text-xs text-neutral-400">{line.detail}</p>}
-              {index === 2 && <p className="mt-1 text-[10px] text-pink-300/80">Behavior prediction, not an engine evaluation.</p>}
+              <p className="text-xs text-ink-2">{line.label}</p>
+              {line.fen ? <div className="mt-2"><ChessgroundBoard fen={line.fen} orientation={moment.playerColor} /></div> : <p className="mt-2 aspect-square content-center text-xs text-ink-3">Unavailable</p>}
+              <p className="mt-2 notation text-sm text-ink">{line.san ?? "—"}</p>
+              {line.detail && <p className="mt-1 text-xs text-ink-2">{line.detail}</p>}
+              {index === 2 && <p className="mt-1 text-2xs text-plum">Behavior prediction, not an engine evaluation.</p>}
             </Card>)}
           </div>
           <SharedEvalBar lines={lines} />
           </>}
         </Card>
-      </div>,
-      document.body,
-    )}
+      </Overlay>}
 
     <div className="mt-5 flex flex-wrap gap-3">
       <Button type="button" variant="primary" size="md" onClick={() => setShowSpar((shown) => !shown)} aria-expanded={showSpar}>
-        {showSpar ? "Close spar" : "Drill this position"}
+        {showSpar ? "Stop playing" : "Play this position"}
       </Button>
-      <Button href={`/dashboard/games/${encodeURIComponent(moment.gameId)}?ply=${currentPly}`}>Replay full game from here</Button>
+      <Button href={`/dashboard/games/${encodeURIComponent(moment.gameId)}?ply=${currentPly}`}>Open the full game</Button>
     </div>
 
-    <section className="mt-7 border-t border-white/10 pt-5" aria-labelledby="ghost-progression-title">
+    <Disclosure className="mt-7" title="How it could have gone on">
       <div className="max-w-2xl">
-        <p className="text-xs uppercase tracking-[0.22em] text-emerald-300">What happens next</p>
-        <h2 id="ghost-progression-title" className="mt-2 text-lg font-medium text-neutral-100">Explore a short continuation</h2>
-        <p className="mt-1 text-xs leading-5 text-neutral-500">Project the next three full moves for you and your opponent. Generate once to update the lines as you move through the game.</p>
-        {!isGameFinished && <p className="mt-2 font-mono text-[11px] text-neutral-400">Starting from ply {currentPly} · {movingColor} to move</p>}
+        <p className="text-sm text-ink-2">See the next three moves two ways: with best play, and as someone at your rating would play it.</p>
       </div>
       {!isGameFinished && <Button type="button" variant="primary" className="mt-4" onClick={() => { continuationRequestedRef.current = true; void generateContinuation(!!visibleProgression); }} disabled={currentProgressionStage !== null} disabledCursor="wait">
-        {currentProgressionStage ? "Working…" : visibleProgression ? "Regenerate Continuation" : "Generate Continuation"}
+        {currentProgressionStage ? "Working…" : visibleProgression ? "Work it out again" : "Show the next three moves"}
       </Button>}
-      {isGameFinished && <p className="mt-4 text-xs text-neutral-400">Game finished. There are no next moves to continue from this position.</p>}
-      {currentProgressionStage && <p className="mt-2 text-xs text-neutral-400" role="status" aria-live="polite">{currentProgressionStage}</p>}
-      {currentProgressionError && <p className="mt-2 text-xs text-amber-200" role="alert">{currentProgressionError}</p>}
-      {currentProgressionNotice && <p className="mt-2 text-xs text-neutral-500" role="status">{currentProgressionNotice}</p>}
+      {isGameFinished && <p className="mt-4 text-xs text-ink-2">Game finished. There are no next moves to continue from this position.</p>}
+      {currentProgressionStage && <p className="mt-2 text-xs text-ink-2" role="status" aria-live="polite">{currentProgressionStage}</p>}
+      {currentProgressionError && <p className="mt-2 text-xs text-warn" role="alert">{currentProgressionError}</p>}
+      {currentProgressionNotice && <p className="mt-2 text-xs text-ink-3" role="status">{currentProgressionNotice}</p>}
 
       {visibleProgression && <div className="mt-5 space-y-3">
         {visibleProgression.lines.map((line) => <Button key={line.id} type="button" variant="secondary" size="md" onClick={() => setActiveProgressionLine(line)} disabled={line.moves.length === 0} className="!flex !h-auto !w-full !justify-start !whitespace-normal !text-left">
           <span className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-medium text-neutral-100">{line.label}</span>
+            <span className="text-sm font-medium text-ink">{line.label}</span>
             {line.decisive && <Pill variant="primary">Decisive evaluation in line</Pill>}
           </span>
-          <span className="mt-1 block text-xs leading-5 text-neutral-500">{line.description}</span>
+          <span className="mt-1 block text-xs leading-5 text-ink-3">{line.description}</span>
           <span className="mt-3 flex gap-2 overflow-x-auto pb-1" aria-label={`${line.moves.length}-ply continuation timeline`}>
-            {line.moves.map((move, index) => <span key={`${index}-${move.uci}`} className={`min-w-14 rounded-lg border px-2 py-1.5 text-center font-mono text-xs text-neutral-200 ${line.decisiveAtPly === index + 1 ? "border-amber-300/60 bg-amber-300/10" : "border-white/10 bg-white/[0.03]"}`} style={{ opacity: index < 2 ? 1 : index < 4 ? 0.8 : 0.5 }}>
-              <span className="block text-[9px] text-neutral-500">{continuationPlyLabel(visibleProgression.startingFen, index, moment.playerColor)}</span>{move.san}
-              {line.decisiveAtPly === index + 1 && <span className="mt-1 block text-[8px] uppercase tracking-wide text-amber-200">Decisive</span>}
+            {line.moves.map((move, index) => <span key={`${index}-${move.uci}`} className={`min-w-14 rounded-lg border px-2 py-1.5 text-center notation text-xs text-ink ${line.decisiveAtPly === index + 1 ? "border-warn/40 bg-warn-wash" : "border-line bg-ink/5"}`} style={{ opacity: index < 2 ? 1 : index < 4 ? 0.8 : 0.5 }}>
+              <span className="block text-2xs text-ink-3">{continuationPlyLabel(visibleProgression.startingFen, index, moment.playerColor)}</span>{move.san}
+              {line.decisiveAtPly === index + 1 && <span className="mt-1 block text-2xs text-warn">Decisive</span>}
             </span>)}
           </span>
-          {line.decisiveAtPly === 0 && <span className="mt-2 block text-[11px] text-amber-200">{line.decisiveNote ?? "Position already decisive before this line."}</span>}
-          {line.decisiveAtPly !== null && line.decisiveAtPly > 0 && line.decisiveNote && <span className="mt-2 block text-[11px] text-amber-200">{line.decisiveNote}</span>}
-          {line.stopReason && <span className={`mt-2 block text-[11px] ${line.decisive ? "text-amber-200/80" : "text-neutral-500"}`}>{line.stopReason}</span>}
+          {line.decisiveAtPly === 0 && <span className="mt-2 block text-2xs text-warn">{line.decisiveNote ?? "Position already decisive before this line."}</span>}
+          {line.decisiveAtPly !== null && line.decisiveAtPly > 0 && line.decisiveNote && <span className="mt-2 block text-2xs text-warn">{line.decisiveNote}</span>}
+          {line.stopReason && <span className={`mt-2 block text-2xs ${line.decisive ? "text-warn" : "text-ink-3"}`}>{line.stopReason}</span>}
         </Button>)}
-        <p className="text-[11px] text-neutral-500">Predictions degrade the further they run from the actual game. Move tiles fade to show that uncertainty.</p>
-        <p className="text-[10px] text-neutral-600">Generated continuations are saved in this browser only and do not sync across devices.</p>
+        <p className="text-2xs text-ink-3">Predictions degrade the further they run from the actual game. Move tiles fade to show that uncertainty.</p>
+        <p className="text-2xs text-ink-3">Generated continuations are saved in this browser only and do not sync across devices.</p>
       </div>}
-    </section>
+    </Disclosure>
 
     <NearMisses items={nearMisses} />
 
-    {activeProgressionLine && visibleProgression && createPortal(
-      <div className="fixed inset-0 z-[1100] overflow-y-auto bg-black/85 p-3 sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setActiveProgressionLine(null); }}>
-        <Card as="section" role="dialog" aria-modal="true" aria-labelledby="progression-review-title" variant="muted" className="mx-auto my-5 max-w-6xl bg-[#11110f] p-4 shadow-2xl sm:p-6">
+    {activeProgressionLine && visibleProgression && <Overlay labelledBy="progression-review-title" onClose={() => setActiveProgressionLine(null)}>
+        <Card as="section" variant="muted" className="mx-auto my-5 max-w-6xl bg-sheet p-4 shadow-lift sm:p-6">
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>
-              <h2 id="progression-review-title" className="text-base font-medium text-white">{activeProgressionLine.label}</h2>
-              <p className="mt-1 text-xs text-neutral-400">{activeProgressionLine.description}</p>
-              {activeProgressionLine.id === "maia" && <p className="mt-1 text-[11px] text-pink-300/80">Maia behavior prediction, not a recorded game or certainty about how you would play.</p>}
+              <h2 id="progression-review-title" className="text-base font-medium text-ink">{activeProgressionLine.label}</h2>
+              <p className="mt-1 text-xs text-ink-2">{activeProgressionLine.description}</p>
+              {activeProgressionLine.id === "maia" && <p className="mt-1 text-2xs text-plum">Maia behavior prediction, not a recorded game or certainty about how you would play.</p>}
             </div>
             <Button type="button" onClick={() => setActiveProgressionLine(null)}>Close</Button>
           </div>
@@ -520,8 +511,8 @@ export default function GhostReplay({ moment, nearMisses }: { moment: GhostMomen
             initialFen={visibleProgression.startingFen}
             showSparControls={false}
           />
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
-            <p className="text-[11px] text-neutral-500">Stockfish evaluations use browser-side analysis. Maia&apos;s moves are rating-conditioned behavioral predictions.</p>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+            <p className="text-2xs text-ink-3">Stockfish evaluations use browser-side analysis. Maia&apos;s moves are rating-conditioned behavioral predictions.</p>
             <Button type="button" variant="primary" size="md" onClick={() => {
               const finalMove = activeProgressionLine.moves[activeProgressionLine.moves.length - 1];
               setSparFromProgressionFen(finalMove?.fen ?? visibleProgression.startingFen);
@@ -529,19 +520,17 @@ export default function GhostReplay({ moment, nearMisses }: { moment: GhostMomen
             }}>Spar from this position</Button>
           </div>
         </Card>
-      </div>,
-      document.body,
-    )}
+      </Overlay>}
     {sparFromProgressionFen && <div className="mt-5"><PositionSpar key={sparFromProgressionFen} fen={sparFromProgressionFen} humanColor={moment.playerColor} maiaRating={moment.opponentRating} humanRating={moment.playerRating} opponentUsername={moment.opponentUsername} effectiveRatingFires={moment.effectiveRatingFires} resolution={null} showPreviewBoard={false} autoStart /></div>}
-    {showSpar && <div className="mt-5 max-w-[420px]"><PositionSpar fen={currentFen} humanColor={moment.playerColor} maiaRating={moment.opponentRating} humanRating={moment.playerRating} opponentUsername={moment.opponentUsername} effectiveRatingFires={moment.effectiveRatingFires} resolution={currentPly === moment.ply ? { gameId: moment.gameId, ply: moment.ply } : null} showPreviewBoard={false} /></div>}
+    {showSpar && <div className="mt-5"><PositionSpar fen={currentFen} humanColor={moment.playerColor} maiaRating={moment.opponentRating} humanRating={moment.playerRating} opponentUsername={moment.opponentUsername} effectiveRatingFires={moment.effectiveRatingFires} resolution={currentPly === moment.ply ? { gameId: moment.gameId, ply: moment.ply } : null} showPreviewBoard={false} /></div>}
   </div>;
 }
 
 function SharedEvalBar({ lines }: { lines: ReplayLine[] }) {
   const markers = [
-    { label: "You", line: lines[0], color: "#f87171" },
-    { label: "Typical player", line: lines[2], color: "#fbbf24" },
-    { label: "Stockfish", line: lines[1], color: "#4ade80" },
+    { label: "You", line: lines[0], color: "var(--flag)" },
+    { label: "Typical player", line: lines[2], color: "var(--plum)" },
+    { label: "Stockfish", line: lines[1], color: "var(--steel)" },
   ];
   const position = (score: PlayerPerspectiveEval | null) => {
     if (!score) return null;
@@ -549,16 +538,16 @@ function SharedEvalBar({ lines }: { lines: ReplayLine[] }) {
     return cp === null ? null : Math.max(0, Math.min(100, (Math.max(-1000, Math.min(1000, cp)) + 1000) / 2000 * 100));
   };
   return <Card className="mt-5" aria-label="Resulting position evaluation comparison">
-    <div className="flex items-center justify-between gap-3 text-[10px] uppercase tracking-widest text-neutral-500"><span>Worse for you</span><span>Shared evaluation · from your side</span><span>Better for you</span></div>
+    <div className="flex items-center justify-between gap-3 text-2xs text-ink-3"><span>Worse for you</span><span>From your side</span><span>Better for you</span></div>
     <div className="relative mt-4 h-8">
-      <div className="absolute inset-x-0 top-3 h-2 rounded-lg" style={{ background: "linear-gradient(90deg, #7f1d1d 0%, #292524 50%, #166534 100%)" }} />
-      <div className="absolute bottom-0 left-1/2 top-1 w-px bg-white/25" />
+      <div className="absolute inset-x-0 top-3 h-2 rounded-lg" style={{ background: "var(--well)" }} />
+      <div className="absolute bottom-0 left-1/2 top-1 w-px bg-ink/15" />
       {markers.map(({ label, line, color }) => {
         const left = position(line?.playerEval ?? null);
         return left === null ? null : <span key={label} className="absolute top-0 z-10 h-8 w-0.5" style={{ left: `${left}%`, backgroundColor: color }} title={`${label}: ${formatPlayerEval(line?.playerEval ?? null)}`} />;
       })}
     </div>
-    <div className="mt-2 grid grid-cols-3 gap-2 text-[10px]">
+    <div className="mt-2 grid grid-cols-3 gap-2 text-2xs">
       {markers.map(({ label, line, color }) => <p key={label} className="truncate" style={{ color }}>{label}: {formatPlayerEval(line?.playerEval ?? null)}</p>)}
     </div>
   </Card>;

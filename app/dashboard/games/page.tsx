@@ -1,25 +1,25 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
-import { auth } from "@/lib/auth";
+import { Suspense, type ReactNode } from "react";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { getGamesData } from "@/lib/dashboard/getGamesData";
+import { getGameCurves } from "@/lib/ui/gameCurves";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
 import PageHeader from "@/components/ui/PageHeader";
-import Card from "@/components/ui/Card";
-import Pill from "@/components/ui/Pill";
+import GameStrip from "@/components/ui/GameStrip";
 import Button from "@/components/ui/Button";
 
-const severityFill: Record<string, string> = {
-  high: "bg-rose-400",
-  medium: "bg-amber-300",
-  low: "bg-sky-300",
-};
+export const metadata: Metadata = { title: "Games" };
 
-function resultLabel(result: string) {
-  if (result === "win") return "Win";
-  if (result === "loss") return "Loss";
-  return "Draw";
-}
+const RESULT = {
+  win: { label: "Won", className: "font-semibold text-baize" },
+  loss: { label: "Lost", className: "text-flag" },
+  draw: { label: "Drew", className: "text-ink-3" },
+} as const;
+
+const PHASE_FILTERS = [["opening", "Opening"], ["middlegame", "Middlegame"], ["endgame", "Endgame"]] as const;
+const SEVERITY_FILTERS = [["high", "Big mistakes"], ["medium", "Medium"], ["low", "Small"]] as const;
 
 interface GamesPageProps {
   searchParams: Promise<{ page?: string | string[]; opening?: string | string[]; severity?: string | string[]; phase?: string | string[]; gameIds?: string | string[]; occurrences?: string | string[]; occurrenceCount?: string | string[] }>;
@@ -64,72 +64,76 @@ async function GamesPageContent({ searchParams }: GamesPageProps) {
   const severity = severityValue === "low" || severityValue === "medium" || severityValue === "high" ? severityValue : undefined;
   const phase = phaseValue === "opening" || phaseValue === "middlegame" || phaseValue === "endgame" ? phaseValue : undefined;
   const data = await getGamesData(userId, requestedPage, { openingEco, severity, phase, gameIds });
-  const first = data.totalGames === 0 ? 0 : (data.page - 1) * data.pageSize + 1;
-  const last = Math.min(data.page * data.pageSize, data.totalGames);
+
+  const curves = await getGameCurves(userId, data.games);
+
+  const filterHref = (next: { severity?: string; phase?: string }) => gamesPageHref(1, openingEco, next.severity, next.phase);
+  const filtered = Boolean(openingEco || severity || phase || gameIds);
 
   return (
-    <div className="space-y-7 pb-12">
-      <PageHeader eyebrow="Game archive / 02" title="Games" description={<>Saved games and persisted analysis, newest first.{openingEco ? ` Opening ${openingEco}.` : ""}{phase ? ` ${phase} phase.` : ""}{severity ? ` ${severity} severity flags.` : ""}{gameIds ? ` Matching ${linkedPatternOccurrences} source positions from this pattern.` : ""}</>} aside={<p className="text-xs tabular-nums text-neutral-400">{data.evaluatedGames.toLocaleString()} / {data.totalGames.toLocaleString()} evaluated</p>} />
+    <div className="space-y-6">
+      <PageHeader title="Games" description={gameIds
+        ? `${linkedPatternOccurrences} of ${totalPatternOccurrences} positions behind this pattern${totalPatternOccurrences > linkedPatternOccurrences ? ". Links are limited to 50" : ""}.`
+        : `${data.totalGames.toLocaleString("en")} ${filtered ? "matching" : "saved"}, ${data.evaluatedGames.toLocaleString("en")} analysed.`} />
 
-      <Card className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-neutral-400">
-        <span>Showing <span className="text-white">{first}–{last}</span> of <span className="text-white">{data.totalGames}</span> saved games</span>
-        <span>Timeline marks stored flags by move · review games on this platform</span>
-      </Card>
+      {gameIds || openingEco ? <div className="flex flex-wrap items-center gap-3 text-sm">
+        {openingEco && <span>Opening <span className="notation">{openingEco}</span>{severity ? `, ${severity} severity` : ""}</span>}
+        <Link href="/dashboard/games" className="py-1.5 text-baize underline underline-offset-4">Show all games</Link>
+      </div> : <div className="flex flex-wrap items-center gap-x-6 gap-y-2" role="group" aria-label="Filter games by their flagged moves">
+        <FilterRow label="Mistakes in" options={PHASE_FILTERS} active={phase} href={(value) => filterHref({ severity, phase: value })} />
+        <FilterRow label="Size" options={SEVERITY_FILTERS} active={severity} href={(value) => filterHref({ severity: value, phase })} />
+      </div>}
 
       {data.games.length === 0 ? (
-        <EmptyState title="No saved games yet" detail="Run a Lichess sync from the Dossier. Games appear here after they are stored in your account archive." />
-      ) : (
-        <div className="space-y-3">
-          {data.games.map((game) => {
-            const flagByPly = new Map(game.flags.map((flag) => [flag.ply, flag]));
-            return <Card as="article" key={game.id} variant="muted" className="sm:p-5">
-              <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Pill variant={game.result === "win" ? "positive" : game.result === "loss" ? "negative" : "neutral"}>{resultLabel(game.result)}</Pill>
-                    <h2 className="text-sm font-medium">vs {game.opponentUsername}{game.opponentRating ? <span className="ml-1 font-normal text-neutral-500">({game.opponentRating})</span> : null}</h2>
-                    <span className="text-xs capitalize text-neutral-500">{game.playerColor} · {game.speed ?? "chess"}{game.rated ? " · rated" : " · casual"}</span>
-                  </div>
-                  <p className="mt-2 truncate text-xs text-neutral-300">{game.openingName ?? "Opening not recorded"}{game.openingEco ? <span className="ml-2 text-neutral-500">{game.openingEco}</span> : null}</p>
-                  <p className="mt-1 text-[11px] text-neutral-500">{game.createdAt ? new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(game.createdAt) : "Date unavailable"} · {Math.ceil(game.moveCount / 2)} moves · {game.playerRating ? `your rating ${game.playerRating}` : "your rating unavailable"}</p>
-                  {occurrencePlysByGame.has(game.id) && <p className="mt-2 text-[11px] text-amber-200/80">Pattern occurrences: {occurrencePlysByGame.get(game.id)!.map((ply) => `move ${Math.floor(ply / 2) + 1} ${ply % 2 === 0 ? "(White)" : "(Black)"}`).join(", ")}</p>}
-                </div>
-                <div className="flex shrink-0 items-center gap-2 self-start">
-                  <Pill variant={game.evaluated ? "positive" : "neutral"}>{game.evaluated ? "evaluated" : "pending eval"}</Pill>
-                  <Pill>{game.flags.length} flag{game.flags.length === 1 ? "" : "s"}</Pill>
-                  {game.flags.length > 0 && <Button href={`/dashboard/games/${encodeURIComponent(game.id)}/ghost?ply=${game.flags[0]!.ply}`} variant="primary">Ghost →</Button>}
-                  <Button href={`/dashboard/games/${encodeURIComponent(game.id)}${occurrencePlysByGame.has(game.id) ? `?ply=${occurrencePlysByGame.get(game.id)![0]}&spar=1` : ""}`}>{occurrencePlysByGame.has(game.id) ? "Drill position →" : "Review →"}</Button>
-                </div>
-              </div>
+        filtered
+          ? <EmptyState title="No games match" detail="Try another phase or size of mistake." action={<Button href="/dashboard/games">Clear filters</Button>} />
+          : <EmptyState title="No saved games yet" detail="Sync your Lichess history and your games will be listed here." action={<Button href="/dashboard/account#game-sync" variant="primary">Sync games</Button>} />
+      ) : <ul key={`${phase}:${severity}:${data.page}`} className="arrive divide-y divide-line border-y border-line">
+        {data.games.map((game) => {
+          const occurrences = occurrencePlysByGame.get(game.id);
+          const result = RESULT[game.result as keyof typeof RESULT] ?? RESULT.draw;
+          const href = `/dashboard/games/${encodeURIComponent(game.id)}${occurrences ? `?ply=${occurrences[0]}` : game.flags.length ? `?ply=${game.flags[0]!.ply}` : ""}`;
+          return <li key={game.id} className="group relative grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-4 hover:bg-ink/[0.03] md:grid-cols-[2.75rem_minmax(0,15rem)_minmax(0,1fr)_3.5rem]">
+            <span className={`text-sm ${result.className}`}>{result.label}</span>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm font-semibold"><Link href={href} className="after:absolute after:inset-0">{game.opponentUsername}{game.opponentRating ? <span className="notation ml-1.5 font-normal text-ink-3">{game.opponentRating}</span> : null}</Link></h2>
+              <p className="truncate text-xs text-ink-3">{game.openingName ?? "Opening not recorded"}</p>
+              {occurrences && <p className="text-xs text-warn">{occurrences.length === 1 ? "Move" : "Moves"} {occurrences.map((ply) => Math.floor(ply / 2) + 1).join(", ")}</p>}
+            </div>
+            <div className="col-span-3 row-start-2 md:col-span-1 md:col-start-3 md:row-start-1">
+              {game.evaluated ? <GameStrip curve={curves.get(game.id) ?? null} moveCount={game.moveCount} flags={game.flags} className="h-11" /> : <p className="text-xs text-ink-3">Not analysed yet. <Link href="/dashboard/account#game-sync" className="relative z-10 text-baize underline underline-offset-4">Analyse games</Link></p>}
+              <span className="sr-only">{game.flags.length} flagged {game.flags.length === 1 ? "move" : "moves"}</span>
+            </div>
+            <div className="text-right text-xs text-ink-3">
+              <p>{game.createdAt ? new Intl.DateTimeFormat("en", { day: "numeric", month: "short" }).format(game.createdAt) : ""}</p>
+            </div>
+          </li>;
+        })}
+      </ul>}
 
-              <div className="mt-5">
-                {game.moveCount > 0 ? <div className="flex h-3 gap-px overflow-hidden rounded-lg" role="img" aria-label={`${game.moveCount} half-moves; ${game.flags.length} flagged positions`}>
-                  {Array.from({ length: game.moveCount }, (_, ply) => {
-                    const flag = flagByPly.get(ply);
-                    const description = flag ? `Move ${Math.floor(ply / 2) + 1}, ${flag.san}, ${flag.severity} ${flag.flagType}, ${flag.cpLoss === null ? "forced-mate evaluation" : `${Math.round(flag.cpLoss)} centipawn loss`}` : `Move ${Math.floor(ply / 2) + 1}, no stored flag`;
-                    return <span key={ply} title={description} aria-label={description} className={`min-w-[2px] flex-1 ${flag ? severityFill[flag.severity] ?? "bg-neutral-400" : ply % 2 === 0 ? "bg-white/15" : "bg-white/8"}`} />;
-                  })}
-                </div> : <p className="text-xs text-neutral-600">No move list saved.</p>}
-                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-neutral-500">
-                  <span><i className="mr-1.5 inline-block size-2 rounded-full bg-rose-400" />high severity</span>
-                  <span><i className="mr-1.5 inline-block size-2 rounded-full bg-amber-300" />medium</span>
-                  <span><i className="mr-1.5 inline-block size-2 rounded-full bg-sky-300" />low</span>
-                  <span className="ml-auto">{game.flags.length ? `${game.flags.length} saved analysis flag${game.flags.length === 1 ? "" : "s"}` : "No saved flags"}</span>
-                </div>
-              </div>
-            </Card>;
-          })}
-        </div>
-      )}
-
-      {gameIds && <p className="text-xs text-neutral-500">Showing {linkedPatternOccurrences} of {totalPatternOccurrences} stored occurrences{totalPatternOccurrences > linkedPatternOccurrences ? " (link capped at 50)" : ""}.</p>}
-      {data.totalPages > 1 && <nav aria-label="Game pages" className="flex items-center justify-between border-t border-white/10 pt-4 text-sm">
-        {data.page > 1 ? <Link href={gamesPageHref(data.page - 1, openingEco, severity, phase, gameIds, occurrenceValue, totalPatternOccurrences)} className="text-neutral-300 hover:text-white">← Newer</Link> : <span className="text-neutral-700">← Newer</span>}
-        <span className="text-xs tabular-nums text-neutral-500">Page {data.page} / {data.totalPages}</span>
-        {data.page < data.totalPages ? <Link href={gamesPageHref(data.page + 1, openingEco, severity, phase, gameIds, occurrenceValue, totalPatternOccurrences)} className="text-neutral-300 hover:text-white">Older →</Link> : <span className="text-neutral-700">Older →</span>}
+      {data.totalPages > 1 && <nav aria-label="Game pages" className="flex items-center justify-between text-sm">
+        {data.page > 1 ? <Button size="md" href={gamesPageHref(data.page - 1, openingEco, severity, phase, gameIds, occurrenceValue, totalPatternOccurrences)}>Newer</Button> : <Button size="md" disabled disabledCursor="default">Newer</Button>}
+        <span className="notation text-ink-2">{data.page} of {data.totalPages}</span>
+        {data.page < data.totalPages ? <Button size="md" href={gamesPageHref(data.page + 1, openingEco, severity, phase, gameIds, occurrenceValue, totalPatternOccurrences)}>Older</Button> : <Button size="md" disabled disabledCursor="default">Older</Button>}
       </nav>}
     </div>
   );
+}
+
+function FilterRow({ label, options, active, href }: {
+  label: string;
+  options: readonly (readonly [string, string])[];
+  active?: string;
+  href: (value?: string) => string;
+}) {
+  return <div className="flex max-w-full items-center gap-1 overflow-x-auto">
+    <span className="mr-1 shrink-0 text-xs text-ink-3">{label}</span>
+    {options.map(([value, text]) => {
+      const on = active === value;
+      return <Link key={value} href={href(on ? undefined : value)} aria-current={on ? "true" : undefined} scroll={false}
+        className={`press flex min-h-9 shrink-0 items-center rounded-md px-2.5 text-xs ${on ? "bg-ink font-medium text-paper" : "text-ink-2 hover:bg-ink/5 hover:text-ink"}`}>{text}</Link>;
+    })}
+  </div>;
 }
 
 function gamesPageHref(page: number, openingEco?: string, severity?: string, phase?: string, gameIds?: string[], occurrences?: string, occurrenceCount?: number) {
@@ -143,6 +147,10 @@ function gamesPageHref(page: number, openingEco?: string, severity?: string, pha
   return `/dashboard/games?${params.toString()}`;
 }
 
-function EmptyState({ title, detail }: { title: string; detail: string }) {
-  return <Card variant="dashed" className="px-6 py-12 text-center"><p className="text-lg">{title}</p><p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-neutral-500">{detail}</p></Card>;
+function EmptyState({ title, detail, action }: { title: string; detail: string; action?: ReactNode }) {
+  return <div className="border-y border-line py-14">
+    <h2 className="text-lg font-semibold">{title}</h2>
+    <p className="mt-1 text-sm text-ink-2">{detail}</p>
+    {action && <div className="mt-5">{action}</div>}
+  </div>;
 }

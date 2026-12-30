@@ -1,14 +1,13 @@
 import type { PatternProgressDelta } from "@/lib/dashboard/getSignatureSignals";
 import ClaimCard from "@/components/dashboard/ClaimCard";
-import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 
 const TREND_STYLE = {
-  improving: "text-emerald-200",
-  steady: "text-neutral-300",
-  worsening: "text-amber-200",
-  baseline: "text-sky-200",
-  untrained: "text-amber-100",
+  improving: "text-baize",
+  steady: "text-ink-2",
+  worsening: "text-warn",
+  baseline: "text-steel",
+  untrained: "text-warn",
 } as const;
 
 function phaseLabel(phase: PatternProgressDelta["phase"]) {
@@ -41,35 +40,35 @@ function PhaseEvidence({ item, featured = false }: { item: PatternProgressDelta;
   const worst = [...item.evidence].sort((a, b) => b.cpLoss - a.cpLoss).slice(0, 3);
   const worstPosition = worst[0] ?? item.evidence[0];
   const cpChange = item.beforeAvgCp - item.afterAvgCp;
-  const title = featured ? `Your biggest leak: ${phaseLabel(item.phase)}` : phaseLabel(item.phase);
+  const title = featured ? `${phaseLabel(item.phase)} moves cost you most` : phaseLabel(item.phase);
 
   return <div className={featured ? "" : "pt-2"}>
-    {featured ? <h3 className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-100">{title}</h3> : <h3 className="text-sm font-medium text-neutral-100">{phaseLabel(item.phase)} moments</h3>}
+    {featured ? <h3 className="text-base font-semibold">{title}</h3> : <h3 className="text-sm font-medium text-ink">{phaseLabel(item.phase)} moments</h3>}
     {featured
-      ? <div className="mt-3"><ClaimCard stat={lossInPawns(item.beforeAvgCp)} claim={`${title}.`} context={`Average flagged drop across ${item.beforeCount} moments in ${item.beforeGameCount} ${item.beforeGameCount === 1 ? "game" : "games"}.`} /></div>
-      : <p className="mt-2 text-sm leading-6 text-neutral-200">
-        Average flagged drop: <strong className="font-semibold text-white">{lossInPawns(item.beforeAvgCp)}</strong>
-        <span className="ml-2 text-xs text-neutral-500">{item.beforeCount} moments across {item.beforeGameCount} {item.beforeGameCount === 1 ? "game" : "games"}</span>
+      ? <div className="mt-3"><ClaimCard stat={lossInPawns(item.beforeAvgCp)} claim="Average cost" context={`Average flagged drop across ${item.beforeCount} moments in ${item.beforeGameCount} ${item.beforeGameCount === 1 ? "game" : "games"}.`} /></div>
+      : <p className="mt-2 text-sm leading-6 text-ink">
+        Average flagged drop: <strong className="font-semibold text-ink">{lossInPawns(item.beforeAvgCp)}</strong>
+        <span className="ml-2 text-xs text-ink-3">{item.beforeCount} moments across {item.beforeGameCount} {item.beforeGameCount === 1 ? "game" : "games"}</span>
       </p>}
-    {item.trend === "baseline" || item.trend === "untrained" ? <p className="mt-1 text-xs text-neutral-400">{item.trend === "baseline" ? "Your baseline is set. We’ll compare the next similar flagged moment." : "Practice a position below to set your baseline for future games."}</p> : <p className={`mt-1 text-xs ${TREND_STYLE[item.trend]}`}>
+    {item.trend === "baseline" || item.trend === "untrained" ? <p className="mt-1 text-xs text-ink-2">{item.trend === "baseline" ? "Your baseline is set. We’ll compare the next similar flagged moment." : "Practice a position below to set your baseline for future games."}</p> : <p className={`mt-1 text-xs ${TREND_STYLE[item.trend]}`}>
       Since practice, average flagged drops are {cpChange > 0 ? `down ${lossInPawns(cpChange)}` : cpChange < 0 ? `up ${lossInPawns(Math.abs(cpChange))}` : "about the same"} across {item.afterCount} later {item.afterCount === 1 ? "moment" : "moments"}.
     </p>}
-    {item.afterCount > 0 && item.afterCount < 3 && <p className="mt-1 text-[11px] text-neutral-500">Early read; more later moments can change the average.</p>}
+    {item.afterCount > 0 && item.afterCount < 3 && <p className="mt-1 text-2xs text-ink-3">Early read; more later moments can change the average.</p>}
 
-    {worst.length > 0 && <ul className="mt-4 divide-y divide-white/[0.07] border-y border-white/[0.07]">
+    {worst.length > 0 && <ul className="mt-4 divide-y divide-line border-y border-line">
       {worst.map((entry) => <li key={`${entry.gameId}:${entry.ply}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
         <Button href={replayHref(entry)} className="shrink-0">Replay</Button>
-        <span className="min-w-0 flex-1 text-xs text-neutral-300">Move {Math.floor(entry.ply / 2) + 1} vs <span className="text-white">{entry.opponentUsername}</span></span>
-        <span className="text-xs tabular-nums text-amber-100">Lost {lossInPawns(entry.cpLoss)}</span>
+        <span className="min-w-0 flex-1 text-xs text-ink-2">Move {Math.floor(entry.ply / 2) + 1} vs <span className="text-ink">{entry.opponentUsername}</span></span>
+        <span className="text-sm text-ink-2">{lossInPawns(entry.cpLoss)}</span>
       </li>)}
     </ul>}
 
     <div className="mt-4 flex flex-wrap gap-2">
       <Button href={evidenceHref(item)} size="md" variant="secondary">
-        See all {item.beforeCount} moments <span aria-hidden="true" className="ml-2">→</span>
+        See all {item.beforeCount} moments
       </Button>
       {worstPosition && <Button href={drillHref(worstPosition)} size="md" variant="primary">
-        Drill this {item.phase} <span aria-hidden="true" className="ml-2">→</span>
+        Drill this {item.phase}
       </Button>}
     </div>
   </div>;
@@ -79,31 +78,23 @@ export default function PatternProgress({ items }: { items: PatternProgressDelta
   const ranked = [...items].sort((a, b) => b.beforeAvgCp - a.beforeAvgCp);
   const [featured, ...secondary] = ranked;
 
-  return <Card className="p-5 sm:p-6">
-    <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300/80">After spar practice</p>
-    <h2 className="mt-2 text-lg font-medium">Pattern progress</h2>
-    <p className="mt-1 text-xs leading-5 text-neutral-500">Review the games behind your biggest recurring mistakes, then practice from the exact position.</p>
-    {featured ? <div className="mt-5">
-      <Card as="article" className="border-l-2 border-l-amber-300/40">
-        <PhaseEvidence item={featured} featured />
-      </Card>
-      {secondary.length > 0 && <div className="mt-3 divide-y divide-white/10 border-t border-white/10">
+  if (!featured) return null;
+
+  return <section>
+    <h2 className="text-lg font-semibold">What practice is changing</h2>
+    <p className="mt-1 text-xs leading-5 text-ink-3">How big these mistakes were before and after you practised them.</p>
+    <div className="mt-5">
+      <PhaseEvidence item={featured} featured />
+      {secondary.length > 0 && <div className="mt-3 divide-y divide-line border-t border-line">
         {secondary.map((item) => <details key={item.patternId} className="group py-3">
-          <summary className="flex cursor-pointer list-none items-center gap-3 py-1 text-sm text-neutral-300 outline-none marker:hidden hover:text-white focus-visible:ring-2 focus-visible:ring-emerald-300/50 [&::-webkit-details-marker]:hidden">
-            <span aria-hidden="true" className="text-neutral-500 transition group-open:rotate-90">›</span>
+          <summary className="flex cursor-pointer list-none items-center gap-3 py-1 text-sm text-ink-2 outline-none marker:hidden hover:text-ink focus-visible:ring-2 focus-visible:ring-baize [&::-webkit-details-marker]:hidden">
+            <span aria-hidden="true" className="text-ink-3 transition group-open:rotate-90">›</span>
             <span className="flex-1">{phaseLabel(item.phase)}</span>
-            <span className="text-xs tabular-nums text-neutral-500">Average: {lossInPawns(item.beforeAvgCp)}</span>
+            <span className="text-xs tabular-nums text-ink-3">Average: {lossInPawns(item.beforeAvgCp)}</span>
           </summary>
           <div className="px-5 pb-3 pt-4"><PhaseEvidence item={item} /></div>
         </details>)}
       </div>}
-    </div> : <Card variant="dashed" className="mt-5 flex flex-col items-center justify-center px-5 py-10 text-center">
-      <p className="text-sm font-medium text-white">Your map is taking shape.</p>
-      <p className="mt-2 max-w-md text-xs leading-5 text-neutral-400">Once evaluated games reveal a recurring flagged position, we’ll bring the exact replay here so you can review and practice it.</p>
-      <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <Button href="/dashboard/games">Review games →</Button>
-        <Button href="/dashboard/signature#game-sync" variant="primary">Sync more games →</Button>
-      </div>
-    </Card>}
-  </Card>;
+    </div>
+  </section>;
 }

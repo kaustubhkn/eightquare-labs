@@ -1,4 +1,7 @@
-import { controlSizes, radiusScale, semanticColors, type ControlSize } from "@/lib/ui/tokens";
+"use client";
+
+import { controlSizes, radiusScale, type ControlSize } from "@/lib/ui/tokens";
+import { useGlide } from "@/lib/ui/useGlide";
 
 export interface ToggleOption<Value extends string = string> {
   value: Value;
@@ -21,11 +24,14 @@ export default function Toggle<Value extends string>({
   size?: ControlSize;
   className?: string;
 }) {
-  return <div role="group" aria-label={ariaLabel} className={[
-    "inline-flex max-w-full flex-wrap gap-1 border border-white/10 bg-black/30 p-1",
+  const [groupRef, markRef] = useGlide<HTMLDivElement>(value, "[aria-pressed=true]");
+
+  return <div ref={groupRef} role="group" aria-label={ariaLabel} className={[
+    "glide relative inline-flex max-w-full gap-1 overflow-x-auto bg-well p-1",
     radiusScale.control,
     className,
   ].filter(Boolean).join(" ")}>
+    <span ref={markRef} aria-hidden="true" className="glide-mark rounded-md bg-sheet shadow-[0_1px_2px_rgb(21_26_23/0.16)]" />
     {options.map((option) => {
       const active = option.value === value;
       return <button
@@ -35,12 +41,10 @@ export default function Toggle<Value extends string>({
         disabled={option.disabled}
         onClick={() => onChange(option.value)}
         className={[
-          "border border-transparent font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:cursor-default disabled:opacity-60",
+          "press relative shrink-0 whitespace-nowrap font-medium disabled:cursor-default disabled:opacity-60",
           radiusScale.control,
           controlSizes[size],
-          active
-            ? `${semanticColors.primary.border} ${semanticColors.primary.background} ${semanticColors.primary.text}`
-            : "text-neutral-400 hover:bg-white/[0.04] hover:text-white",
+          active ? "text-ink" : "text-ink-2 hover:text-ink",
         ].join(" ")}
       >{option.label}</button>;
     })}

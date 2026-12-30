@@ -1,5 +1,6 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { getDashboardData } from "@/lib/dashboard/getDashboardData";
 import {
@@ -7,18 +8,15 @@ import {
   getBlunderHourStats,
   getComebackIndex,
   getMostExpensiveMove,
-  getPersonalRecords,
   getSelfCpLossTrend,
 } from "@/lib/dashboard/getSignatureSignals";
-import EarlyRead from "@/components/dashboard/EarlyRead";
 import MostExpensiveMove from "@/components/dashboard/MostExpensiveMove";
-import PersonalRecords from "@/components/dashboard/PersonalRecords";
 import ComebackIndex from "@/components/dashboard/ComebackIndex";
 import BlunderHour from "@/components/dashboard/BlunderHour";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
 import PageHeader from "@/components/ui/PageHeader";
-import Pill from "@/components/ui/Pill";
-import Card from "@/components/ui/Card";
+
+export const metadata: Metadata = { title: "Form" };
 
 const PHASES = ["opening", "middlegame", "endgame"] as const;
 
@@ -28,72 +26,67 @@ export default function PracticeFormPage() {
 
 async function FormPageContent() {
   const userId = getSessionUserId(await auth());
-  if (!userId) return <p className="text-sm text-neutral-400">Sign in to see your form.</p>;
+  if (!userId) return <p className="text-sm text-ink-2">Sign in to see your form.</p>;
 
-  const [data, cpLossTrend, mostExpensiveMove, personalRecords, comebackIndex, blunderHour, ambientPace] = await Promise.all([
+  const [data, cpLossTrend, mostExpensiveMove, comebackIndex, blunderHour, ambientPace] = await Promise.all([
     getDashboardData(userId),
     getSelfCpLossTrend(userId),
     getMostExpensiveMove(userId),
-    getPersonalRecords(userId),
     getComebackIndex(userId),
     getBlunderHourStats(userId),
     getAmbientPaceAggregate(userId),
   ]);
-  if (!data) return <p className="text-sm text-neutral-400">Your account record is not available yet. Try refreshing after signing in.</p>;
+  if (!data) return <p className="text-sm text-ink-2">Your account record is not available yet. Try refreshing after signing in.</p>;
 
   const profile = data.playerProfile;
   const maxSeconds = Math.max(...PHASES.map((phase) => profile?.avgMoveTimeSecByPhase[phase] ?? 0), 1);
 
-  return <div className="space-y-7 pb-12">
-    <PageHeader eyebrow="Personal trends" title="Form" description="Descriptive trends from your saved games and evaluations—not a rating estimate or a prediction of future results." />
+  return <div className="space-y-12">
+    <PageHeader title="Form" description="Whether your mistakes are getting smaller, and where your time goes." />
 
-    <Card as="section" className="grid gap-6 p-5 xl:grid-cols-[1.15fr_0.85fr]">
+    <div className="grid gap-10 lg:grid-cols-2 lg:gap-12">
       <section>
-        <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300/80">Move quality history</p>
-        <h2 className="mt-2 text-lg font-medium">Flagged move CP-loss trend</h2>
-        <p className="mt-1 text-xs leading-5 text-neutral-500">Compares recent flagged moves with the preceding flagged moves. Three moves per period are required; changes under 25 cp are labeled steady.</p>
-        {cpLossTrend ? <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Pill variant={cpLossTrend.trend === "improving" ? "positive" : cpLossTrend.trend === "worsening" ? "negative" : "neutral"}>{cpLossTrend.trend === "improving" ? "↓ Improving" : cpLossTrend.trend === "worsening" ? "↑ Worsening" : "→ Steady"}</Pill>
-          <p className="text-xs text-neutral-400">Previous {cpLossTrend.previousAvgCp} cp ({cpLossTrend.previousCount} moves) → recent {cpLossTrend.recentAvgCp} cp ({cpLossTrend.recentCount} moves)</p>
-        </div> : <p className="mt-4 text-xs text-neutral-500">At least three recent and three preceding flagged player moves are needed to show a trend.</p>}
+        {cpLossTrend ? <>
+          <h2 className="text-lg font-semibold">{cpLossTrend.trend === "improving" ? "Your mistakes are getting smaller" : cpLossTrend.trend === "worsening" ? "Your mistakes are getting bigger" : "Your mistakes are holding steady"}</h2>
+          <dl className="mt-5 space-y-3">
+            {([["Before", cpLossTrend.previousAvgCp, cpLossTrend.previousCount, "bg-ink/25"], ["Lately", cpLossTrend.recentAvgCp, cpLossTrend.recentCount, cpLossTrend.trend === "improving" ? "bg-baize" : cpLossTrend.trend === "worsening" ? "bg-flag" : "bg-ink/50"]] as const).map(([label, cp, count, fill]) => <div key={label} className="grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-3 text-sm">
+              <dt>{label}</dt>
+              <dd className="flex items-center gap-2"><span className={`h-5 rounded-sm ${fill}`} style={{ width: `${Math.max(3, cp / Math.max(cpLossTrend.previousAvgCp, cpLossTrend.recentAvgCp, 1) * 74)}%` }} /><span className="notation">{(cp / 100).toFixed(1)}</span></dd>
+              <dd className="text-xs text-ink-3">{count} moves</dd>
+            </div>)}
+          </dl>
+          <p className="mt-4 text-xs text-ink-3">Average pawns lost per flagged move. A change under a quarter of a pawn counts as steady.</p>
+        </> : <>
+          <h2 className="text-lg font-semibold">Not enough mistakes to compare yet</h2>
+          <p className="mt-2 text-sm text-ink-2">Six flagged moves are needed: three recent and three before them.</p>
+        </>}
       </section>
 
-      <section className="xl:border-l xl:border-white/10 xl:pl-6">
-        <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300/80">Tempo profile</p>
-        <h2 className="mt-2 text-lg font-medium">Time by phase</h2>
-        <p className="mt-1 text-xs leading-5 text-neutral-500">Average time spent per move, where clock data is available.</p>
-        <div className="mt-6 space-y-4">
+      <section>
+        <h2 className="text-lg font-semibold">Time per move</h2>
+                <div className="mt-6 space-y-4">
           {PHASES.map((phase) => {
             const seconds = profile?.avgMoveTimeSecByPhase[phase] ?? null;
             return <div key={phase}>
               <div className="mb-2 flex justify-between text-xs">
-                <span className="capitalize text-neutral-300">{phase}</span>
-                <span className="tabular-nums text-neutral-400">{seconds === null ? "No sample" : `${seconds.toFixed(1)} sec / move`}</span>
+                <span className="capitalize text-ink-2">{phase}</span>
+                <span className="tabular-nums text-ink-2">{seconds === null ? "No clock data" : `${seconds.toFixed(1)}s`}</span>
               </div>
-              <div className="h-2 overflow-hidden rounded-lg bg-white/10"><div className="h-full rounded-lg bg-gradient-to-r from-emerald-500 to-cyan-300" style={{ width: `${seconds === null ? 0 : Math.max(4, seconds / maxSeconds * 100)}%` }} /></div>
+              <div className="h-2 overflow-hidden rounded-sm bg-ink/10"><div className="h-full bg-baize" style={{ width: `${seconds === null ? 0 : Math.max(4, seconds / maxSeconds * 100)}%` }} /></div>
             </div>;
           })}
         </div>
-        <p className="mt-4 text-xs text-neutral-500">Profile coverage: {profile?.gamesAnalyzed ?? 0} games. Timing is descriptive, not a rating of move quality.</p>
       </section>
-    </Card>
+    </div>
 
-    <div className="grid gap-6 border-b border-white/10 pb-6 xl:grid-cols-2">
+    <div className="grid gap-x-12 gap-y-10 border-t border-line pt-10 lg:grid-cols-2">
+      <MostExpensiveMove move={mostExpensiveMove} />
       <ComebackIndex data={comebackIndex} />
       <BlunderHour data={blunderHour} />
     </div>
-    <PersonalRecords records={personalRecords} />
-    <MostExpensiveMove move={mostExpensiveMove} />
-    <EarlyRead
-      flags={data.recentFlags.map((flag) => ({ gameId: flag.gameId, phase: flag.phase, cpLoss: flag.cpLoss }))}
-      evaluatedGames={data.evaluatedGames}
-      totalGames={data.totalGames}
-    />
-    {ambientPace && <Card>
-      <p className="text-[10px] uppercase tracking-[0.2em] text-emerald-300/80">Evaluation runs · this month (UTC)</p>
-      <h2 className="mt-2 text-lg font-medium">Recurring multi-move evaluation losses</h2>
-      <p className="mt-1 text-xs leading-5 text-neutral-500">Retrospective signal from evaluated games, grouped by opening and phase. It does not infer tilt or decision-making from the clock.</p>
-      <p className="mt-4 text-sm text-neutral-200">Seen in <strong className="font-semibold text-emerald-200">{ambientPace.gameCount} games</strong>, most often in {ambientPace.openingName} during the {ambientPace.phase}.</p>
-    </Card>}
+    {ambientPace && <section>
+      <h2 className="text-lg font-semibold">Mistakes that come in runs</h2>
+      <p className="mt-1 max-w-2xl text-sm text-ink-2">In {ambientPace.gameCount} games you lost ground over several moves in a row, most often in the {ambientPace.phase} of the {ambientPace.openingName}.</p>
+    </section>}
   </div>;
 }

@@ -86,6 +86,19 @@ The durable archive is optimized for account-owned features. A sync writes `Game
 - Maia ONNX models through `onnxruntime-web`
 - Playwright for end-to-end checks
 
+## See it running in two commands
+
+No database and no Lichess account needed:
+
+```bash
+npm install
+npm run demo
+```
+
+Open http://localhost:3000 and choose **Open the demo**. The app runs on 44 sample games held in memory, and changes are forgotten when the server stops. The demo login exists only while `DEMO_LOGIN=1` is set, which `npm run demo` does for you. Never set it on a public deployment.
+
+The interface is described in [DESIGN.md](DESIGN.md).
+
 ## Local setup
 
 ### Prerequisites

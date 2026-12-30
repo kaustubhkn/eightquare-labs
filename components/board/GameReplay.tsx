@@ -1,17 +1,29 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Chess } from "chess.js";
 import type { Key } from "chessground/types";
 import PositionSpar from "./PositionSpar";
 import ChessgroundBoard from "./ChessgroundBoard";
+import Board3D from "@/components/board3d/Board3D";
 import ComparePanel from "./ComparePanel";
 import LiveGameContext from "./LiveGameContext";
 import type { EvalPoint } from "@/types";
 import Button from "@/components/ui/Button";
 import Toggle from "@/components/ui/Toggle";
-import Pill from "@/components/ui/Pill";
-import Card from "@/components/ui/Card";
+import BoardTransition from "@/components/ui/BoardTransition";
+import GameStrip from "@/components/ui/GameStrip";
+import { evalCurve, evalShare, formatPawns } from "@/lib/ui/evalCurve";
+
+const VIEW_KEY = "eightsquare:board-view";
+const VIEW_EVENT = "eightsquare:board-view-changed";
+function subscribeToView(onChange: () => void) {
+  window.addEventListener(VIEW_EVENT, onChange);
+  return () => window.removeEventListener(VIEW_EVENT, onChange);
+}
+function readView() {
+  try { return localStorage.getItem(VIEW_KEY) === "3d"; } catch { return false; }
+}
 
 interface ReplayFlag {
   ply: number;
@@ -73,8 +85,6 @@ export default function GameReplay({
   const [ply, setPly] = useState(() => Math.max(0, Math.min(replayMoves.length, initialPly)));
   const [activeMode, setActiveMode] = useState<"review" | "compare" | "spar">(autoStartSpar ? "spar" : "review");
   const moveListRef = useRef<HTMLOListElement>(null);
-  const highFlagRef = useRef<HTMLElement>(null);
-  const highPulsesSeen = useRef(new Set<string>());
   const { fen, invalidPly } = useMemo(() => {
     const chess = new Chess(initialFen);
     let invalid: number | null = null;
@@ -126,39 +136,91 @@ export default function GameReplay({
   const currentFlagIndex = flaggedPlies.indexOf(ply);
   const canGoToPreviousFlag = currentFlagIndex > 0 || (currentFlagIndex === -1 && flaggedPlies.some((flagPly) => flagPly < ply));
   const canGoToNextFlag = (currentFlagIndex >= 0 && currentFlagIndex < flaggedPlies.length - 1) || (currentFlagIndex === -1 && flaggedPlies.some((flagPly) => flagPly >= ply));
-  const lastMoveAtPly = lastMove(replayMoves, ply, initialFen);
+  const lastMoveAtPly = useMemo(() => lastMove(replayMoves, ply, initialFen), [replayMoves, ply, initialFen]);
 
+  // Before the move the flag marks the piece; after it, the square it went to.
+  const flagSquare = useMemo(() => {
+    const flagged = currentFlag ? ply : flagsByPly.has(ply - 1) ? ply - 1 : null;
+    if (flagged === null) return null;
+    try { return flagged === ply ? new Chess(fen).move(replayMoves[flagged]!).from : lastMoveAtPly?.[1] ?? null; } catch { return null; }
+  }, [currentFlag, flagsByPly, fen, ply, replayMoves, lastMoveAtPly]);
+  const view3d = useSyncExternalStore(subscribeToView, readView, () => false);
+  const toggleView = () => {
+    try { localStorage.setItem(VIEW_KEY, view3d ? "2d" : "3d"); } catch { /* the board keeps its current view */ }
+    window.dispatchEvent(new Event(VIEW_EVENT));
+  };
+  const curve = useMemo(() => evalCurve(evalPoints, replayMoves.length, playerColor), [evalPoints, replayMoves.length, playerColor]);
+  const currentCp = curve[ply] ?? null;
+  // The explanation covers both sides of the mistake: the decision, and the
+  // position right after it was played.
+  const shownFlag = currentFlag ?? flagsByPly.get(ply - 1);
+  const flagBeforeCp = shownFlag ? curve[shownFlag.ply] ?? null : null;
+  const flagAfterCp = shownFlag ? curve[shownFlag.ply + 1] ?? null : null;
+  const moveRows = useMemo(() => Array.from({ length: Math.ceil(replayMoves.length / 2) }, (_, row) => row), [replayMoves.length]);
+
+  // Arrow keys step through the game, F jumps between flags. Spar owns the
+  // board while it is open, and form controls keep their own keys.
+  const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => undefined);
   useEffect(() => {
-    if (currentFlag?.severity !== "high" || !highFlagRef.current) return;
-    const positionKey = `${gameId}:${currentFlag.ply}`;
-    if (highPulsesSeen.current.has(positionKey)) return;
-    highPulsesSeen.current.add(positionKey);
-    const pulse = highFlagRef.current.animate(
-      [
-        { boxShadow: "0 0 0 0 rgba(251,113,133,0)" },
-        { boxShadow: "0 0 18px 2px rgba(251,113,133,0.28)" },
-        { boxShadow: "0 0 0 0 rgba(251,113,133,0)" },
-      ],
-      { duration: 900, iterations: 1 },
-    );
-    return () => pulse.cancel();
-  }, [gameId, currentFlag?.ply, currentFlag?.severity]);
+    keyHandlerRef.current = (event) => {
+      if (activeMode === "spar" || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]")) return;
+      if (event.key === "ArrowLeft") setPly((value) => Math.max(0, value - 1));
+      else if (event.key === "ArrowRight") setPly((value) => Math.min(replayMoves.length, value + 1));
+      else if (event.key === "Home") setPly(0);
+      else if (event.key === "End") setPly(replayMoves.length);
+      else if (event.key.toLowerCase() === "f") jumpToAdjacentFlag(event.shiftKey ? -1 : 1);
+      else return;
+      event.preventDefault();
+    };
+  });
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keyHandlerRef.current(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
+  const moveButton = (index: number) => {
+    const san = replayMoves[index];
+    if (san === undefined) return <span />;
+    const flag = flagsByPly.get(index);
+    const active = activeMode === "spar" || flag ? ply === index : !currentFlag && ply === index + 1;
+    const targetPly = activeMode === "spar" || flag ? index : index + 1;
+    const name = `${Math.floor(index / 2) + 1}${index % 2 === 0 ? "." : "…"} ${san}`;
+    return <button type="button" data-flag-ply={flag ? index : undefined} onClick={() => setPly(targetPly)} aria-current={active ? "step" : undefined}
+      aria-label={`${activeMode === "spar" || flag ? "Position before" : "Go to"} ${name}${flag ? `, ${flag.severity} severity flag` : ""}`}
+      className={`notation flex min-h-8 min-w-0 items-center gap-1.5 rounded px-2 text-left text-sm ${active ? "bg-ink text-paper" : "hover:bg-ink/[0.07]"}`}>
+      {san}
+      {flag && <span aria-hidden="true" className={`h-2.5 w-2 shrink-0 [clip-path:polygon(0_0,100%_35%,20%_70%,20%_100%,0_100%)] ${active ? "bg-current" : severityFill(flag.severity)}`} />}
+    </button>;
+  };
 
   return (
-    <div className="grid gap-5 lg:h-[calc(100vh-12rem)] lg:min-h-[600px] lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.9fr)] lg:overflow-hidden">
-      <section className="flex min-h-0 flex-col gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-10 gap-y-6 wide:grid-cols-[minmax(0,1fr)_minmax(18rem,25rem)] short:gap-x-6">
+      <section className={activeMode === "review" ? "board-fit wide:sticky wide:top-6 short:top-2" : "min-w-0"}>
         {activeMode === "review" && <>
-          <div className="mx-auto w-full max-w-[560px] rounded-lg border border-white/10 bg-black/35 p-2">
-            <ChessgroundBoard fen={fen} orientation={playerColor} lastMove={lastMoveAtPly} />
+          <div className="flex gap-2.5">
+            <EvalBar cp={currentCp} />
+            <BoardTransition><div className="min-w-0 flex-1">
+              {view3d
+                ? <Board3D fen={fen} orientation={playerColor} lastMove={lastMoveAtPly} flag={flagSquare} toppled={ply === replayMoves.length && new Chess(fen).isCheckmate() ? (fen.split(" ")[1] === "w" ? "white" : "black") : null} label={`Position ${ply === 0 ? "at the start" : `after ${Math.floor((ply - 1) / 2) + 1}${ply % 2 === 1 ? "." : "…"} ${replayMoves[ply - 1]}`}`} />
+                : <div className="overflow-hidden rounded-lg"><ChessgroundBoard fen={fen} orientation={playerColor} lastMove={lastMoveAtPly} /></div>}
+            </div></BoardTransition>
           </div>
-          <Card as="nav" aria-label="Game move navigation" className="mx-auto flex w-full max-w-[560px] items-center justify-between px-3 py-2">
-          <Button type="button" variant="ghost" onClick={() => setPly(0)} disabled={ply === 0} aria-label="Go to start">|‹</Button>
-          <Button type="button" variant="ghost" onClick={() => setPly((value) => Math.max(0, value - 1))} disabled={ply === 0} aria-label="Previous move">←</Button>
-          <span className="font-mono text-xs tabular-nums text-neutral-400">{ply} / {replayMoves.length} ply</span>
-          <Button type="button" variant="ghost" onClick={() => setPly((value) => Math.min(replayMoves.length, value + 1))} disabled={ply >= replayMoves.length} aria-label="Next move">→</Button>
-          <Button type="button" variant="ghost" onClick={() => setPly(replayMoves.length)} disabled={ply >= replayMoves.length} aria-label="Go to end">›|</Button>
-          </Card>
-          {invalidPly !== null && <p role="status" className="text-xs text-amber-200">The saved move list is invalid at ply {invalidPly + 1}; replay stops before that move.</p>}
+          <nav aria-label="Move through the game" className="mt-3 flex items-center justify-between gap-2 pl-[1.375rem]">
+            <span className="notation min-w-0 truncate text-sm text-ink-2">
+              {ply === 0 ? "Start" : `${Math.floor((ply - 1) / 2) + 1}${ply % 2 === 1 ? "." : "…"} ${replayMoves[ply - 1]}`}
+              {currentCp !== null && <span className="ml-3 text-ink">{formatPawns(currentCp)}</span>}
+            </span>
+            <span className="flex shrink-0">
+              <button type="button" aria-pressed={view3d} onClick={toggleView} title={view3d ? "Show the flat board" : "Show the board in 3D"} className={`press mr-1 min-h-11 min-w-11 rounded-md text-xs font-semibold ${view3d ? "bg-ink text-paper" : "text-ink-2 hover:bg-ink/[0.07] hover:text-ink"}`}>3D</button>
+              <StepButton label="Go to start" disabled={ply === 0} onClick={() => setPly(0)} path="M6 5v10M15 5l-6 5 6 5" />
+              <StepButton label="Previous move" disabled={ply === 0} onClick={() => setPly((value) => Math.max(0, value - 1))} path="M12.5 5l-6 5 6 5" />
+              <StepButton label="Next move" disabled={ply >= replayMoves.length} onClick={() => setPly((value) => Math.min(replayMoves.length, value + 1))} path="M7.5 5l6 5-6 5" />
+              <StepButton label="Go to end" disabled={ply >= replayMoves.length} onClick={() => setPly(replayMoves.length)} path="M14 5v10M5 5l6 5-6 5" />
+            </span>
+          </nav>
+          {invalidPly !== null && <p role="status" className="mt-2 text-xs text-warn">The saved move list breaks at half-move {invalidPly + 1}, so the replay stops there.</p>}
         </>}
         {activeMode === "compare" && <ComparePanel
           key={`${gameId}:${ply}`}
@@ -188,122 +250,66 @@ export default function GameReplay({
         />}
       </section>
 
-      <div className="min-h-0 space-y-4 lg:overflow-y-auto lg:pr-2">
-        <nav className="sticky top-0 z-20 rounded-lg bg-[#10100f]/95 backdrop-blur" aria-label="Review mode">
-          <Toggle value={activeMode} options={[{ value: "review", label: "Review" }, { value: "compare", label: "Compare" }, { value: "spar", label: "Spar" }]} onChange={setActiveMode} ariaLabel="Game review mode" className="w-full justify-between" />
-        </nav>
-        <EvalBar evalPoints={evalPoints} ply={ply} playerColor={playerColor} />
-        {activeMode === "review" && <EvalTimeline moves={replayMoves} flags={flags} evalPoints={evalPoints} selectedPly={ply} onJump={setPly} />}
-        {(activeMode === "review" || activeMode === "spar") && <Card variant="muted">
-          <div className="flex items-center justify-between gap-3">
-            <div><p className="text-xs uppercase tracking-widest text-neutral-500">Move list</p><p className="mt-1 text-xs text-neutral-400">{activeMode === "spar" ? "Select a move to restart Spar from before that move." : "Flagged moves open before the decision so you can play that position."}</p></div>
-            <div className="flex items-center gap-1.5">
-              <Button type="button" variant="ghost" onClick={() => jumpToAdjacentFlag(-1)} disabled={!canGoToPreviousFlag} aria-label="Previous flagged position" title="Previous flagged position">←</Button>
-              <Button type="button" variant="ghost" onClick={jumpToFirstFlag} disabled={flaggedPlies.length === 0}>{flags.length} flags</Button>
-              <Button type="button" variant="ghost" onClick={() => jumpToAdjacentFlag(1)} disabled={!canGoToNextFlag} aria-label="Next flagged position" title="Next flagged position">→</Button>
-            </div>
-          </div>
-          {replayMoves.length === 0 ? <p className="mt-5 text-sm text-neutral-500">No saved moves for this game.</p> : <ol ref={moveListRef} className="mt-4 grid max-h-[420px] grid-cols-2 content-start gap-1 overflow-y-auto sm:grid-cols-3">
-            {replayMoves.map((san, index) => {
-              const flag = flagsByPly.get(index);
-              const active = activeMode === "spar" ? ply === index : flag ? ply === index : ply === index + 1;
-              const isWhite = index % 2 === 0;
-              const targetPly = activeMode === "spar" || flag ? index : index + 1;
-              return <li key={`${index}-${san}`} data-flag-ply={flag ? index : undefined} className={`flex min-w-0 items-center rounded-lg px-1 ${active ? "bg-emerald-300/15" : "hover:bg-white/5"}`}>
-                {isWhite && <span className="shrink-0 pr-1 text-[10px] text-neutral-600">{Math.floor(index / 2) + 1}.</span>}
-                <Button type="button" variant={active ? "primary" : "ghost"} onClick={() => setPly(targetPly)} className="!min-w-0 !flex-1 !justify-start !truncate !text-left !text-xs" aria-current={active ? "step" : undefined} title={activeMode === "spar" || flag ? `Start from before move ${Math.floor(index / 2) + 1}${isWhite ? ". White" : "... Black"} ${san}` : `Go to ${Math.floor(index / 2) + 1}${isWhite ? ". White" : "... Black"} ${san}`}>
-                  {san}{flag && <span className={`ml-1.5 inline-block size-1.5 rounded-full align-middle ${severityDot(flag.severity)}`} aria-label={`${flag.severity} flag`} title={`${flag.severity} flag`} />}
-                </Button>
-              </li>;
-            })}
-          </ol>}
-        </Card>}
+      <div className="min-w-0 space-y-6">
+        <Toggle value={activeMode} options={[{ value: "review", label: "Review" }, { value: "compare", label: "Compare moves" }, { value: "spar", label: "Play on" }]} onChange={setActiveMode} ariaLabel="What to do with this position" className="w-full [&>button]:flex-1" />
 
-        {currentFlag ? <Card className={`${currentFlag.severity === "high" ? "border-rose-300/20 bg-rose-300/[0.04]" : currentFlag.severity === "medium" ? "border-amber-200/15 bg-amber-200/[0.04]" : "border-sky-200/15 bg-sky-200/[0.03]"}`}>
-          <section ref={highFlagRef}>
-          <p className={`text-[10px] uppercase tracking-widest ${currentFlag.severity === "high" ? "text-rose-200/80" : currentFlag.severity === "medium" ? "text-amber-100/70" : "text-sky-100/70"}`}>Flagged move · {currentFlag.severity}</p>
-          <h2 className="mt-2 text-lg font-semibold">Move {Math.floor(currentFlag.ply / 2) + 1}: {currentFlag.san}</h2>
-          <p className={`mt-1 text-xs capitalize ${currentFlag.severity === "high" ? "text-rose-100" : currentFlag.severity === "medium" ? "text-amber-100" : "text-sky-100"}`}>{currentFlag.severity} · {currentFlag.cpLoss === null ? "forced-mate evaluation" : `−${(currentFlag.cpLoss / 100).toFixed(1)} eval swing`}{currentFlag.evalConfidence === "degraded" || currentFlag.evalConfidence === "degraded_mate_only" ? " · lower-depth estimate; review with caution" : ""}</p>
-          <p className="mt-2 text-xs leading-5 text-neutral-400">{currentFlag.explanation}</p>
-          {currentFlag.timeSpentSec > 0 && currentFlag.phaseAvgSec > 0 && <LiveGameContext phase={currentFlag.gamePhase} timeSpentSec={currentFlag.timeSpentSec} phaseAvgSec={currentFlag.phaseAvgSec} opponentUsername={opponentUsername} />}
-          {currentFlag.patternDescription && <p className="mt-2 text-xs leading-5 text-neutral-300">This matches a recurring weakness: <strong>{currentFlag.patternDescription}</strong>.</p>}
-          {activeMode === "review" && <Button type="button" variant="primary" size="md" onClick={() => setActiveMode("compare")} className="mt-4">Compare moves →</Button>}
-          </section>
-        </Card> : activeMode === "spar" ? <Card className="text-xs text-neutral-400">Spar starts from the saved position at {ply} / {replayMoves.length} ply. Choose any move above to change the starting point.</Card> : <Card className="text-xs text-neutral-500">{ply === 0 ? "Starting position" : "No stored flag for this move."}</Card>}
-        {activeMode !== "spar" && <p className="text-[10px] leading-5 text-neutral-600">This replay uses your saved game record and analysis. It does not fetch the game from Lichess.</p>}
+        {evalPoints.length > 0 && replayMoves.length > 0 && <div className="relative h-16">
+          <GameStrip curve={curve} moveCount={replayMoves.length} flags={flags} className="h-full" />
+          <span aria-hidden="true" className="absolute bottom-0 top-2 w-0.5 -translate-x-1/2 bg-ink" style={{ left: `${ply / replayMoves.length * 100}%` }} />
+          <input type="range" min={0} max={replayMoves.length} value={ply} onChange={(event) => setPly(Number(event.target.value))}
+            aria-label="Position in the game" aria-valuetext={`Half-move ${ply} of ${replayMoves.length}${currentCp === null ? "" : `, ${formatPawns(currentCp)}`}`}
+            className="scrub absolute inset-0 h-full w-full" />
+        </div>}
+
+        {shownFlag ? <section aria-live="polite">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-xl font-semibold leading-tight">Move {Math.floor(shownFlag.ply / 2) + 1}, <span className="notation">{shownFlag.san}</span></h2>
+            {flagBeforeCp !== null && flagAfterCp !== null && <p className="notation shrink-0 text-base"><span className="sr-only">Evaluation went from </span>{formatPawns(flagBeforeCp)}<span aria-hidden="true" className="mx-1.5 text-ink-3">→</span><span className="sr-only"> to </span><span className={severityText(shownFlag.severity)}>{formatPawns(flagAfterCp)}</span></p>}
+          </div>
+          <p className="mt-2 text-sm text-ink-2">{shownFlag.explanation}</p>
+          {shownFlag.timeSpentSec > 0 && shownFlag.phaseAvgSec > 0 && <LiveGameContext phase={shownFlag.gamePhase} timeSpentSec={shownFlag.timeSpentSec} phaseAvgSec={shownFlag.phaseAvgSec} opponentUsername={opponentUsername} />}
+          {shownFlag.patternDescription && <p className="mt-2 text-sm text-ink-2">This matches a mistake you repeat: {shownFlag.patternDescription}.</p>}
+          {(shownFlag.evalConfidence === "degraded" || shownFlag.evalConfidence === "degraded_mate_only") && <p className="mt-2 text-xs text-ink-3">Based on a quick, shallower analysis. Treat it as a hint.</p>}
+          {activeMode === "review" && showSparControls && <Button type="button" variant="primary" size="md" onClick={() => { setPly(shownFlag.ply); setActiveMode("spar"); }} className="mt-4">Play it again from here</Button>}
+        </section> : <p className="text-sm text-ink-3">{activeMode === "spar"
+          ? "Pick any move below to start from the position before it."
+          : ply === 0 ? "Step through with the arrow keys, or press F for the next flagged move." : "Nothing flagged on this move."}</p>}
+
+        <section>
+          <div className="flex min-h-9 items-center justify-between gap-3 border-b border-line pb-1">
+            <h2 className="text-sm font-semibold">Moves</h2>
+            {flaggedPlies.length > 0 && <div className="flex items-center">
+              <StepButton label="Previous flagged move" disabled={!canGoToPreviousFlag} onClick={() => jumpToAdjacentFlag(-1)} path="M12.5 5l-6 5 6 5" />
+              <button type="button" onClick={jumpToFirstFlag} className="press min-h-9 rounded-md px-1.5 text-xs text-ink-2 hover:text-ink">{flaggedPlies.length} flagged</button>
+              <StepButton label="Next flagged move" disabled={!canGoToNextFlag} onClick={() => jumpToAdjacentFlag(1)} path="M7.5 5l6 5-6 5" />
+            </div>}
+          </div>
+          {replayMoves.length === 0 ? <p className="mt-4 text-sm text-ink-3">No moves were saved for this game.</p> : <ol ref={moveListRef} className="relative max-h-[22rem] overflow-y-auto overscroll-contain py-1 wide:max-h-[max(16rem,calc(100dvh-31rem))]">
+            {moveRows.map((row) => <li key={row} className="grid grid-cols-[2.25rem_1fr_1fr] items-center gap-1 border-b border-line/50 py-px last:border-0">
+              <span className="notation pr-1 text-right text-xs text-ink-3">{row + 1}</span>
+              {moveButton(row * 2)}
+              {moveButton(row * 2 + 1)}
+            </li>)}
+          </ol>}
+        </section>
       </div>
     </div>
   );
 }
 
-function EvalTimeline({ moves, flags, evalPoints, selectedPly, onJump }: {
-  moves: string[];
-  flags: ReplayFlag[];
-  evalPoints: EvalPoint[];
-  selectedPly: number;
-  onJump: (ply: number) => void;
-}) {
-  const plotted = evalPoints.flatMap((point) => {
-    if (point.ply < 0 || point.ply >= moves.length || point.cpAfter === null) return [];
-    const moverSign = point.ply % 2 === 0 ? 1 : -1;
-    const whiteCp = point.cpAfter * moverSign;
-    const x = moves.length <= 1 ? 0 : point.ply / (moves.length - 1) * 1000;
-    const y = 50 - Math.max(-600, Math.min(600, whiteCp)) / 600 * 38;
-    return [{ ply: point.ply, x, y }];
-  });
-  const points = plotted.map(({ x, y }) => `${x},${y}`).join(" ");
-  const severityRank: Record<string, number> = { low: 0, medium: 1, high: 2 };
-  const flagsByPly = new Map<number, ReplayFlag>();
-  for (const flag of flags) {
-    const previous = flagsByPly.get(flag.ply);
-    if (!previous || (severityRank[flag.severity] ?? 0) > (severityRank[previous.severity] ?? 0)) {
-      flagsByPly.set(flag.ply, flag);
-    }
-  }
-  const uniqueFlags = [...flagsByPly.values()].sort((a, b) => a.ply - b.ply);
-
-  return <Card aria-label="Game evaluation timeline" className="p-3">
-    <div className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-widest text-neutral-500">
-      <span>White advantage</span><span>{evalPoints.length ? `${plotted.length} eval points` : "Evaluation unavailable"}</span>
-    </div>
-    <div className="relative h-14 overflow-hidden rounded-lg border border-white/[0.06] bg-black/30">
-      <svg viewBox="0 0 1000 100" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden="true">
-        <line x1="0" y1="50" x2="1000" y2="50" stroke="rgba(255,255,255,.12)" strokeDasharray="4 8" />
-        {points && <polyline points={points} fill="none" stroke="#d4d4d8" strokeWidth="3" vectorEffect="non-scaling-stroke" />}
-      </svg>
-      {uniqueFlags.map((flag) => <Button key={`${flag.ply}-${flag.flagType}`} type="button" variant="ghost" onClick={() => onJump(flag.ply)}
-        aria-label={`Jump to move ${Math.floor(flag.ply / 2) + 1}, ${flag.san}, ${flag.severity} flag`}
-        title={`Move ${Math.floor(flag.ply / 2) + 1} · ${flag.san} · ${flag.severity}`}
-        className="!absolute !inset-y-0 !z-10 !h-auto !min-h-0 !w-1 !min-w-0 !-translate-x-1/2 !rounded-lg !border-0 !p-0 !shadow-none"
-        style={{ left: `${moves.length <= 1 ? 0 : flag.ply / (moves.length - 1) * 100}%`, width: selectedPly === flag.ply ? "0.375rem" : "0.25rem", backgroundColor: flag.severity === "high" ? "#fb7185" : flag.severity === "medium" ? "#fcd34d" : "#a3a3a3", opacity: selectedPly === flag.ply ? 1 : 0.8, boxShadow: selectedPly === flag.ply ? "0 0 8px rgba(251,191,36,.8)" : undefined }} />)}
-      {selectedPly < moves.length && <span aria-hidden="true" className="absolute inset-y-0 z-[5] w-px bg-white/70" style={{ left: `${moves.length <= 1 ? 0 : selectedPly / (moves.length - 1) * 100}%` }} />}
-    </div>
-    <div className="mt-1 flex justify-between text-[9px] text-neutral-600"><span>Start</span><span>End</span></div>
-  </Card>;
+function StepButton({ label, path, disabled, onClick }: { label: string; path: string; disabled: boolean; onClick: () => void }) {
+  return <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
+    className="press grid size-11 place-items-center rounded-md text-ink hover:bg-ink/[0.07] disabled:text-ink-3 disabled:opacity-40 disabled:hover:bg-transparent">
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" className="size-5"><path d={path} /></svg>
+  </button>;
 }
 
-function EvalBar({ evalPoints, ply, playerColor }: {
-  evalPoints: EvalPoint[];
-  ply: number;
-  playerColor: "white" | "black";
-}) {
-  const point = evalPoints.find((entry) => entry.ply === ply);
-  const moverColor = ply % 2 === 0 ? "white" : "black";
-  const sign = moverColor === playerColor ? 1 : -1;
-  const cp = point?.cpAfter === null || point?.cpAfter === undefined
-    ? point?.mateAfter === null || point?.mateAfter === undefined ? null : point.mateAfter > 0 ? 1000 * sign : -1000 * sign
-    : point.cpAfter * sign;
-  const marker = cp === null ? 50 : Math.max(0, Math.min(100, (Math.max(-1000, Math.min(1000, cp)) + 1000) / 20));
-  return <Card aria-label="Evaluation bar from your perspective" variant="muted" className="p-3">
-    <div className="flex items-center justify-between text-[10px] uppercase tracking-widest text-neutral-500">
-      <span>Worse for you</span>
-      <span>{cp === null ? "Evaluation unavailable" : `${cp > 0 ? "+" : ""}${(cp / 100).toFixed(2)} pawns for you`}</span>
-      <span>Better for you</span>
-    </div>
-    <div className="relative mt-2 h-2 rounded-lg bg-gradient-to-r from-rose-900 via-neutral-700 to-emerald-800">
-      <span className="absolute -top-1 h-4 w-0.5 bg-white shadow" style={{ left: `${marker}%` }} />
-    </div>
-  </Card>;
+/** Stands beside the board. The filled part is your share of the position. */
+function EvalBar({ cp }: { cp: number | null }) {
+  return <div role="img" aria-label={cp === null ? "No evaluation for this position" : `Evaluation from your side: ${formatPawns(cp)}`} className="relative w-3 shrink-0 overflow-hidden rounded-sm bg-ink/15">
+    {cp !== null && <span className="absolute inset-0 origin-bottom bg-baize transition-transform duration-200 ease-out motion-reduce:transition-none" style={{ transform: `scaleY(${evalShare(cp)})` }} />}
+    <span className="absolute inset-x-0 top-1/2 h-px bg-paper" />
+  </div>;
 }
 
 function lastMove(moves: string[], ply: number, initialFen?: string): [Key, Key] | undefined {
@@ -319,8 +325,10 @@ function lastMove(moves: string[], ply: number, initialFen?: string): [Key, Key]
   }
 }
 
-function severityDot(severity: string) {
-  if (severity === "high") return "bg-rose-400";
-  if (severity === "medium") return "bg-amber-300";
-  return "bg-sky-300";
+function severityFill(severity: string) {
+  return severity === "high" ? "bg-flag" : severity === "medium" ? "bg-warn" : "bg-steel";
+}
+
+function severityText(severity: string) {
+  return severity === "high" ? "text-flag" : severity === "medium" ? "text-warn" : "text-steel";
 }

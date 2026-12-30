@@ -71,30 +71,31 @@ export function SyncPanel({ initialTotalGames }: SyncPanelProps) {
   }
 
   return (
-    <Card as="section" id="game-sync" className="space-y-2 p-4">
+    <Card as="section" className="space-y-2 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-neutral-400">
+        <p className="text-sm">
           {busy
-            ? `Syncing batch ${batchNumber} of 5 · ${synced} new`
+            ? `Syncing batch ${batchNumber} of 5, ${synced} new so far`
             : skipped
-              ? "Your archive was synced recently."
+              ? "Your games were synced a moment ago."
               : historyBackfillComplete && totalGames > 0
-                ? `${totalGames.toLocaleString()} games in your archive · up to date`
-                : `${totalGames.toLocaleString()} games in your archive`}
+                ? `${totalGames.toLocaleString()} games saved, up to date`
+                : `${totalGames.toLocaleString()} games saved`}
         </p>
         <Button
           onClick={() => void syncNow()}
           disabled={busy}
           variant="primary"
+          size="md"
           disabledCursor="wait"
           className="shrink-0"
         >
-          {busy ? "Syncing…" : "Sync game history"}
+          {busy ? "Syncing…" : "Sync games"}
         </Button>
       </div>
-      {busy && <p className="text-[11px] text-neutral-500" role="status">Saving each batch as it arrives; you can keep using the page.</p>}
-      {error && <p className="text-xs text-rose-300" role="alert">{error}</p>}
-      {!busy && lastSyncedAt && <p className="text-[10px] text-neutral-600">Last synced {new Date(lastSyncedAt).toLocaleString()}</p>}
+      {busy && <p className="text-2xs text-ink-3" role="status">Saving each batch as it arrives; you can keep using the page.</p>}
+      {error && <p className="text-xs text-flag" role="alert">{error}</p>}
+      {!busy && lastSyncedAt && <p className="text-2xs text-ink-3">Last synced {new Date(lastSyncedAt).toLocaleString()}</p>}
     </Card>
   );
 }

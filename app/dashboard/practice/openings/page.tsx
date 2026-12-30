@@ -1,13 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { auth } from "@/lib/auth";
+import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
 import { getOpeningsData } from "@/lib/openings/getOpeningsData";
 import { getOpeningBreadth } from "@/lib/dashboard/getSignatureSignals";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
 import PageHeader from "@/components/ui/PageHeader";
-import Pill from "@/components/ui/Pill";
-import Card from "@/components/ui/Card";
+
+export const metadata: Metadata = { title: "Openings" };
 
 export default function PracticeOpeningsPage() {
   return <Suspense fallback={<DashboardPageFallback />}><OpeningsPageContent /></Suspense>;
@@ -15,41 +16,40 @@ export default function PracticeOpeningsPage() {
 
 async function OpeningsPageContent() {
   const userId = getSessionUserId(await auth());
-  if (!userId) return <p className="text-sm text-neutral-400">Sign in to see your openings.</p>;
+  if (!userId) return <p className="text-sm text-ink-2">Sign in to see your openings.</p>;
   const [openings, breadth] = await Promise.all([
     getOpeningsData(userId),
     getOpeningBreadth(userId),
   ]);
-  const strongest = openings.find((opening) => opening.badge === "safe");
 
   return (
-    <div className="space-y-6 pb-12">
-      <PageHeader eyebrow="Opening repertoire" title="Opening Danger Score" description="A relative ranking within your openings, combining cp loss per move, loss rate, and flagged move density. It is descriptive, not a prediction." />
-      {breadth.distinctEcoCount > 0 && <Card className="p-3 text-xs text-neutral-500">{breadth.distinctEcoCount} distinct openings across {breadth.gamesWithEco} games{breadth.gamesWithoutEco > 0 ? ` · ${breadth.gamesWithoutEco} without a recorded ECO` : ""}.</Card>}
-      {strongest && <Card className="border-l-2 border-l-sky-300/40 p-4 text-xs text-neutral-400"><span className="text-sky-200">Strongest relative result:</span> {strongest.name} · {Math.round(strongest.winRate * 100)}% wins across {strongest.gamesPlayed} games.</Card>}
+    <div className="space-y-6">
+      <PageHeader title="Openings" description="Riskiest first." />
       {openings.length === 0 ? (
-        <Card variant="dashed" className="text-xs text-neutral-500">Not enough games per opening yet (minimum 2) to rank anything.</Card>
-      ) : (
-        <Card as="div" variant="muted" className="divide-y divide-white/10 px-4">
-        <ol>
-          {openings.map((opening) => (
-            <li key={opening.eco ?? opening.name}>
-              <div className="flex items-center gap-4 py-4">
-                <Pill variant={opening.badge === "danger" ? "negative" : opening.badge === "shaky" ? "primary" : "info"}>{opening.badge}</Pill>
-                <div className="min-w-0 flex-1">
-                  {opening.eco ? <Link className="truncate text-sm text-neutral-100 hover:text-emerald-200" href={`/dashboard/practice/openings/${encodeURIComponent(opening.eco)}`}>{opening.name}</Link> : <p className="truncate text-sm text-neutral-100">{opening.name}</p>}
-                  <p className="mt-1 text-xs text-neutral-500">{opening.eco ?? "ECO unavailable · drill-down unavailable"} · {opening.gamesPlayed} games · {Math.round(opening.winRate * 100)}% wins · {Math.round(opening.lossRate * 100)}% losses</p>
-                </div>
-                <div className="text-right text-xs text-neutral-400">
-                  <p>{opening.avgCpLoss.toFixed(1)} cp loss / move</p>
-                  <p className="mt-1">{Math.round(opening.lossRate * 100)}% loss · {opening.flagCount} flagged plies</p>
-                </div>
-              </div>
-            </li>
-          ))}
-        </ol>
-        </Card>
-      )}
+        <p className="border-y border-line py-14 text-sm text-ink-2">An opening needs at least two games before it can be ranked.</p>
+      ) : <ol className="divide-y divide-line border-y border-line">
+        {openings.map((opening) => {
+          const body = <>
+            <span className="min-w-0">
+              <span className="block truncate font-semibold">{opening.name}</span>
+              <span className="text-xs text-ink-3">{opening.eco ? <span className="notation">{opening.eco}</span> : "No opening code"}, {opening.gamesPlayed} games</span>
+            </span>
+            <span className="col-span-2 row-start-2 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+              <span title={`Won ${Math.round(opening.winRate * 100)}%, lost ${Math.round(opening.lossRate * 100)}%`} className="grow-x flex h-3 overflow-hidden rounded-sm bg-ink/15" aria-hidden="true">
+                <span className="bg-baize" style={{ width: `${opening.winRate * 100}%` }} />
+                <span className="ml-auto bg-flag" style={{ width: `${opening.lossRate * 100}%` }} />
+              </span>
+              <span className="sr-only">Won {Math.round(opening.winRate * 100)}%, lost {Math.round(opening.lossRate * 100)}%</span>
+            </span>
+            <span className="col-start-2 row-start-1 text-right text-sm sm:col-start-3"><span className="notation">{opening.flagCount}</span> <span className="text-ink-2">flagged</span></span>
+          </>;
+          const layout = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-8 gap-y-2 py-4 text-sm sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_6rem]";
+          return <li key={opening.eco ?? opening.name}>
+            {opening.eco ? <Link className={`${layout} hover:bg-ink/[0.03]`} href={`/dashboard/practice/openings/${encodeURIComponent(opening.eco)}`}>{body}</Link> : <div className={layout}>{body}</div>}
+          </li>;
+        })}
+      </ol>}
+      {breadth.distinctEcoCount > 0 && <p className="text-xs text-ink-3">{breadth.distinctEcoCount} different openings in {breadth.gamesWithEco} games.</p>}
     </div>
   );
 }

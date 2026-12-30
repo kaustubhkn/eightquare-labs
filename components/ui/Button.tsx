@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ReactNode } from "react";
-import { controlSizes, radiusScale, semanticColors, type ControlSize } from "@/lib/ui/tokens";
+import { controlSizes, radiusScale, type ControlSize } from "@/lib/ui/tokens";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive";
 
@@ -27,15 +27,15 @@ type NativeButtonProps = SharedProps &
 export type ButtonProps = LinkProps | NativeButtonProps;
 
 const variantClasses: Record<ButtonVariant, string> = {
-  primary: `border ${semanticColors.primary.border} ${semanticColors.primary.background} ${semanticColors.primary.text} ${semanticColors.primary.hover}`,
-  secondary: "border border-white/10 bg-white/[0.04] text-neutral-200 hover:bg-white/[0.08]",
-  ghost: "border border-transparent bg-transparent text-neutral-300 hover:bg-white/[0.05] hover:text-white",
-  destructive: `border ${semanticColors.negative.border} ${semanticColors.negative.background} ${semanticColors.negative.text} ${semanticColors.negative.hover}`,
+  primary: "border border-transparent bg-baize text-on-baize hover:bg-baize-hover",
+  secondary: "border border-line-strong bg-transparent text-ink hover:bg-ink/5",
+  ghost: "border border-transparent bg-transparent text-ink-2 hover:bg-ink/5 hover:text-ink",
+  destructive: "border border-transparent bg-flag-wash text-flag hover:border-flag/40",
 };
 
 function buttonClassName(variant: ButtonVariant, size: ControlSize, className?: string) {
   return [
-    "inline-flex items-center justify-center gap-2 font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+    "press inline-flex items-center justify-center gap-2 font-medium",
     radiusScale.control,
     controlSizes[size],
     variantClasses[variant],

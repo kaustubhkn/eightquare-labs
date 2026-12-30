@@ -1,14 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { computeGameVectorDetails, normalizeStyleVector } from "@/lib/matching/computeGameVector";
 import { findNearestBigshots } from "@/lib/matching/profileMatcher";
 import { MATCHING_CONFIG } from "@/config/matching";
 import { PHASES, type MatchPhase, type StyleVector, type VectorCalibration } from "@/lib/matching/vectorSchema";
 import type { EvalPoint, GameEval, ParsedGame } from "@/types";
 import Button from "@/components/ui/Button";
-import Card from "@/components/ui/Card";
 
 export interface StyleMatchGame {
   id: string;
@@ -114,86 +112,78 @@ export default function StyleMatchAnalysis({
 
   if (!selected) return null;
 
-  return <div className="grid gap-5 xl:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.7fr)]">
-    <section className="space-y-2">
-      <div className="flex items-end justify-between gap-3 pb-2">
-        <div><p className="text-xs uppercase tracking-widest text-neutral-500">Saved winning games</p><p className="mt-1 text-xs text-neutral-500">Pick a game to analyze</p></div>
-        <span className="text-[10px] text-neutral-600">{games.length} on this page</span>
-      </div>
-      {games.map((game) => {
-        const active = game.id === selected.id;
-        const evaluated = hasCompleteEvaluation(game);
-        return <Button key={game.id} type="button" variant={active ? "primary" : "secondary"} size="md" aria-pressed={active} onClick={() => setSelectedId(game.id)} className="!h-auto !w-full !justify-start !whitespace-normal !text-left">
-          <span className="flex items-center justify-between gap-3">
-            <span className="truncate text-sm text-neutral-100">vs {game.opponentUsername}</span>
-            <span className={`shrink-0 text-[10px] ${evaluated ? "text-emerald-200" : "text-neutral-500"}`}>{evaluated ? "ready" : game.evaluationStatus === "queued" || game.evaluationStatus === "processing" ? "analyzing" : "moves only"}</span>
-          </span>
-          <span className="mt-1 block truncate text-xs text-neutral-400">{game.openingName ?? "Opening not recorded"}{game.openingEco ? ` · ${game.openingEco}` : ""}</span>
-          <span className="mt-2 flex gap-3 text-[10px] text-neutral-500"><span>{game.createdAt ? new Date(game.createdAt).toLocaleDateString() : "date unavailable"}</span><span>{Math.ceil(game.moves.length / 2)} moves</span><span className="capitalize">{game.speed ?? "chess"}</span></span>
-        </Button>;
-      })}
+  return <div className="grid items-start gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+    <section>
+      <h2 className="text-lg font-semibold">Your wins</h2>
+      <ul className="mt-3 divide-y divide-line border-y border-line">
+        {games.map((game) => {
+          const active = game.id === selected.id;
+          const status = hasCompleteEvaluation(game) ? null : game.evaluationStatus === "queued" || game.evaluationStatus === "processing" ? "Analysing" : "Not analysed";
+          return <li key={game.id}>
+            <button type="button" aria-pressed={active} onClick={() => setSelectedId(game.id)} className={`w-full px-3 py-2.5 text-left ${active ? "bg-ink text-paper" : "hover:bg-ink/[0.05]"}`}>
+              <span className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="truncate font-semibold">{game.opponentUsername}</span>
+                <span className={`shrink-0 text-xs ${active ? "" : "text-ink-3"}`}>{status ?? `${Math.ceil(game.moves.length / 2)} moves`}</span>
+              </span>
+              <span className={`block truncate text-xs ${active ? "" : "text-ink-2"}`}>{game.openingName ?? "Opening not recorded"}</span>
+            </button>
+          </li>;
+        })}
+      </ul>
     </section>
 
-    <section className="min-w-0 space-y-4">
-      <Card as="header" variant="muted" className="sm:p-5">
-        <p className="text-[10px] uppercase tracking-[0.22em] text-emerald-200/70">Style Match review · {selected.playerColor}</p>
-        <h2 className="mt-2 text-xl font-semibold">vs {selected.opponentUsername}</h2>
-        <p className="mt-1 text-xs text-neutral-400">{selected.openingName ?? "Opening unavailable"}{selected.openingEco ? ` · ${selected.openingEco}` : ""} · {selected.rated ? "rated" : "casual"}{selected.playerRating ? ` · your rating ${selected.playerRating}` : ""}</p>
-        <p className="mt-3 text-xs leading-5 text-neutral-500">The comparison runs in this browser. Similarity is a broad style resemblance from phase-level moves; it is not a playing-strength score or an identical-line claim.</p>
-        <Link href={`/dashboard/games/${encodeURIComponent(selected.id)}`} className="mt-3 inline-flex text-xs text-emerald-200 hover:text-white">Open board replay →</Link>
-      </Card>
+    <section className="min-w-0 space-y-10">
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <div>
+          <h2 className="text-2xl font-semibold leading-tight">{analysis?.overall ? `You played like ${analysis.overall.name}` : `Against ${selected.opponentUsername}`}</h2>
+          <p className="mt-1 text-sm text-ink-2">{analysis?.overall ? `Your win against ${selected.opponentUsername}, ` : ""}{selected.openingName ?? "opening not recorded"}, with {selected.playerColor}</p>
+        </div>
+        <Button href={`/dashboard/games/${encodeURIComponent(selected.id)}`}>Open the game</Button>
+      </div>
 
-      {!calibration || profiles.length !== 90 ? <Card className="border-amber-200/20 text-sm text-amber-100">The 30-player style library is not available.</Card>
-        : !analysisState && hasCompleteEvaluation(selected) ? <Card role="status" variant="muted" className="text-sm text-neutral-400">Preparing this game’s style comparison…</Card>
-        : !analysis ? <Card variant="muted" className="space-y-2">
-          <h3 className="text-sm font-medium">Move and clock summary</h3>
-          {analysisState?.failed
-            ? <p className="text-xs leading-5 text-neutral-400">This saved game’s moves could not be replayed for style analysis, so its comparison is unavailable. Other wins remain available to review.</p>
-            : <p className="text-xs leading-5 text-neutral-400">This win has no complete saved move evaluation yet, so a calibrated player comparison and move-quality summary are unavailable. {selected.evaluationStatus === "queued" || selected.evaluationStatus === "processing" ? "Its existing game analysis is still running." : "New rated wins are evaluated after sync; older imported wins may not have a saved evaluation."}</p>}
-          {!selected.clocks && <p className="text-xs text-neutral-500">This game has no clock data, so time-pressure observations are unavailable too.</p>}
-        </Card> : <>
-          {analysis.overall && <Card className="border-emerald-300/20 bg-emerald-300/[0.04] sm:p-5">
-            <p className="text-[10px] uppercase tracking-widest text-emerald-200/70">Whole-game style</p>
-            <h3 className="mt-2 text-lg font-medium">Across {analysis.overall.phaseCount} phases, your play was closest to {analysis.overall.name}</h3>
-            <p className="mt-1 text-xs leading-5 text-neutral-400">This combines each available phase’s normalized distance. A lower distance means a closer fit within this 30-player library; it is not a confidence percentage.</p>
-          </Card>}
-
-          <div className="grid gap-3 md:grid-cols-3">
+      {!calibration || profiles.length !== 90 ? <p className="text-sm text-warn">The library of 30 players is not installed on this server yet, so there is nothing to compare with.</p>
+        : !analysisState && hasCompleteEvaluation(selected) ? <p role="status" className="text-sm text-ink-2">Comparing this game…</p>
+        : !analysis ? <p className="max-w-xl text-sm text-ink-2">{analysisState?.failed
+            ? "This game could not be replayed, so there is no comparison for it. Your other wins still work."
+            : selected.evaluationStatus === "queued" || selected.evaluationStatus === "processing"
+              ? "This game is still being analysed. Check back in a few minutes."
+              : "This game has not been analysed. New rated wins are analysed after each sync."}</p>
+        : <>
+          <div className="grid gap-x-10 gap-y-8 md:grid-cols-3">
             {PHASES.map((phase) => {
               const result = analysis.phases.find((item) => item.phase === phase);
-              return <Card as="article" key={phase} variant="muted">
-                <p className="text-[10px] uppercase tracking-widest text-neutral-500">{phase}</p>
+              const quality = analysis.qualityByPhase[phase];
+              return <div key={phase}>
+                <h3 className="text-sm capitalize text-ink-2">{phase}</h3>
                 {result ? <>
-                  <h3 className="mt-2 text-sm font-medium">Closest to {result.closest?.name ?? "no clear match"}</h3>
-                  <p className="mt-1 text-[10px] text-neutral-500">Distance {result.closest?.distance.toFixed(2) ?? "—"}</p>
-                  <ul className="mt-3 space-y-1.5 text-xs leading-5 text-neutral-400">{result.description.map((line) => <li key={line}>· {line}</li>)}</ul>
-                </> : <p className="mt-2 text-xs leading-5 text-neutral-600">Not enough moves in this phase to compare.</p>}
-                {analysis.qualityByPhase[phase] && <p className="mt-3 border-t border-white/10 pt-2 text-[10px] leading-4 text-neutral-500">Avg. eval drop: {analysis.qualityByPhase[phase]!.averageDrop.toFixed(2)} pawns across {analysis.qualityByPhase[phase]!.count} moves</p>}
-              </Card>;
+                  <p className="text-lg font-semibold leading-snug">{result.closest?.name ?? "No clear match"}</p>
+                  <ul className="mt-2 space-y-1 text-sm text-ink-2">{result.description.map((line) => <li key={line}>{line}.</li>)}</ul>
+                </> : <p className="mt-1 text-sm text-ink-3">Too few moves to compare.</p>}
+                {quality && <p className="mt-2 text-xs text-ink-3">Gave away {quality.averageDrop.toFixed(2)} pawns a move over {quality.count} moves</p>}
+              </div>;
             })}
           </div>
-
-          <Card variant="muted" className="sm:p-5">
-            <p className="text-[10px] uppercase tracking-widest text-neutral-500">How this game held up</p>
-            {analysis.pressure ? <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <QualityCard title="Under time pressure" quality={analysis.pressure.pressured} />
-              <QualityCard title="With more time" quality={analysis.pressure.other} />
-            </div> : <p className="mt-2 text-xs leading-5 text-neutral-400">Not enough clock-tagged evaluated moves to compare time-pressure decisions. When available, pressure is inferred from remaining clock and move evaluation; this is an estimate, not a rating.</p>}
-            {analysis.pressure && <p className="mt-3 text-xs leading-5 text-neutral-400">{pressureTakeaway(analysis.pressure.pressured, analysis.pressure.other)}</p>}
-            {phaseQualityTakeaway(analysis.qualityByPhase) && <p className="mt-2 text-xs leading-5 text-neutral-400">{phaseQualityTakeaway(analysis.qualityByPhase)}</p>}
-            <p className="mt-3 text-[10px] leading-5 text-neutral-600">Move evaluation uses the saved engine score before and after your move. It describes this game only; it does not prove a lasting strength or weakness.</p>
-          </Card>
+          {analysis.pressure && <div>
+            <h3 className="text-lg font-semibold">When the clock ran low</h3>
+            <div className="mt-3 grid gap-x-10 gap-y-4 sm:grid-cols-2">
+              <QualityCard title="Short of time" quality={analysis.pressure.pressured} />
+              <QualityCard title="With time to think" quality={analysis.pressure.other} />
+            </div>
+            <p className="mt-3 text-sm text-ink-2">{pressureTakeaway(analysis.pressure.pressured, analysis.pressure.other)}</p>
+          </div>}
+          {phaseQualityTakeaway(analysis.qualityByPhase) && <p className="text-sm text-ink-2">{phaseQualityTakeaway(analysis.qualityByPhase)}</p>}
+          <p className="max-w-2xl text-xs text-ink-3">The closest of 30 players by style, not strength. It describes this one game.</p>
         </>}
     </section>
   </div>;
 }
 
 function QualityCard({ title, quality }: { title: string; quality: MoveQuality }) {
-  return <Card className="p-3">
-    <p className="text-xs text-neutral-300">{title}</p>
-    <p className="mt-2 text-lg tabular-nums text-white">{quality.averageDrop.toFixed(2)} <span className="text-xs text-neutral-500">pawns average eval drop</span></p>
-    <p className="mt-1 text-[10px] text-neutral-500">{Math.round(quality.steadyRate * 100)}% of {quality.count} moves stayed within 0.50 pawns</p>
-  </Card>;
+  return <div className="border-t border-line pt-3">
+    <p className="text-sm text-ink-2">{title}</p>
+    <p className="notation text-2xl leading-tight">{quality.averageDrop.toFixed(2)}</p>
+    <p className="text-xs text-ink-3">pawns given away a move, {quality.count} moves</p>
+  </div>;
 }
 
 function hasCompleteEvaluation(game: StyleMatchGame): boolean {
