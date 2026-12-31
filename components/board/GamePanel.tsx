@@ -139,6 +139,7 @@ export default function GamePanel({
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [flagAnalysisStatus, setFlagAnalysisStatus] = useState<string | null>(null);
+  const [analysedHere, setAnalysedHere] = useState<ReadonlySet<string>>(new Set());
   const [flagAnalysisError, setFlagAnalysisError] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
 
@@ -520,10 +521,35 @@ export default function GamePanel({
       setFlagAnalysisStatus("Preparing game evaluations…");
     });
 
+    // Show each game's mistakes as soon as it is done. The full pass below
+    // replaces these with the same flags once every game has been read.
+    let shown = 0;
+    const showFinished = async (done: number) => {
+      const finished = gamesToEvaluate.slice(shown, done);
+      if (finished.length === 0) return;
+      shown = done;
+      const flags: FlaggedMove[] = [];
+      for (const finishedGame of finished) {
+        const gameEval = await getCachedEval(finishedGame.id, finishedGame.moves.length);
+        if (gameEval) flags.push(...flagMoves(
+          allMoveFeatures.filter((feature) => feature.gameId === finishedGame.id),
+          playerProfile, emptyProfile(username), gameEval, finishedGame.playerColor, finishedGame.result,
+        ));
+      }
+      if (cancelled) return;
+      const ids = new Set(finished.map((finishedGame) => finishedGame.id));
+      setAnalysedHere((current) => new Set([...current, ...ids]));
+      if (flags.length > 0) setData((current) => !current || current.games !== games ? current : {
+        ...current,
+        flagged: [...current.flagged.filter((flag) => !ids.has(flag.gameId)), ...flags].sort((a, b) => (b.cpLoss ?? -1) - (a.cpLoss ?? -1)),
+      });
+    };
+
     void (async () => {
       try {
         await runBackgroundEval(username, gamesToEvaluate, (progress) => {
           if (cancelled || progress.total === 0) return;
+          void showFinished(progress.done).catch((error) => console.error("Could not show a finished game:", error));
           setFlagAnalysisStatus(
             `Evaluating game ${Math.min(progress.done + 1, progress.total)} of ${progress.total}…`
           );
@@ -583,7 +609,8 @@ export default function GamePanel({
             playerProfile,
             weaknessProfile,
             gameEval,
-            evaluatedGame.playerColor
+            evaluatedGame.playerColor,
+            evaluatedGame.result
           );
           flagged.push(...gameFlags);
           if (sameUser(username, authenticatedUsername)) {
@@ -1014,7 +1041,7 @@ export default function GamePanel({
           >
             {data.games.map((g, i) => (
               <option key={g.id} value={i}>
-                {g.result === "win" ? "Won against" : g.result === "loss" ? "Lost to" : "Drew with"} {g.opponentUsername}, {g.openingName ?? "unknown opening"}{data.evaluatedGameIds.includes(g.id) ? "" : " (analysing)"}
+                {g.result === "win" ? "Won against" : g.result === "loss" ? "Lost to" : "Drew with"} {g.opponentUsername}, {g.openingName ?? "unknown opening"}{data.evaluatedGameIds.includes(g.id) || analysedHere.has(g.id) ? "" : flagAnalysisStatus ? " (analysing)" : ""}
               </option>
             ))}
           </select>
