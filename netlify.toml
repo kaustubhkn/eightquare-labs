@@ -26,4 +26,11 @@
     "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
     "public/models/maia2_rapid_fp16.onnx",
     "public/data/move_vocab.json",
+    # Found next to the files above but never opened. With them the worker is
+    # over Netlify's limit of 250 MB.
+    "!public/models/maia4all_*",
+    "!node_modules/@prisma/client/runtime/*wasm*",
+    "!node_modules/@prisma/client/runtime/*.map",
+    "!node_modules/.prisma/client/*debian*",
+    "!node_modules/.prisma/client/*.wasm",
   ]
