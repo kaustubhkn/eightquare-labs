@@ -4,7 +4,6 @@ import { startTransition, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { UserProfileCache } from "@/lib/profile-cache-types";
 import { loadProfile } from "@/lib/profile-cache";
-import { refreshProfile } from "@/lib/ui/analyseGames";
 import EarlyRead from "@/components/dashboard/EarlyRead";
 import LockedCard from "@/components/dashboard/LockedCard";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
@@ -59,13 +58,9 @@ export default function HomeScreen({ userId }: { userId: string }) {
     };
     window.addEventListener("eightsquare:profile-cache-refreshed", handleProfileRefresh);
     void loadProfile(userId).then((value) => {
-      if (active && !seen?.profile) startTransition(() => setProfile(value));
-      // The copy on this device paints first; the account has the last word.
-      return refreshProfile(userId).then((fresh) => {
-        const known = JSON.stringify(seen?.profile ?? value);
-        remember(userId, { profile: fresh });
-        if (active && known !== JSON.stringify(fresh)) startTransition(() => setProfile((current) => ({ ...fresh, pendingNewGamesCount: current?.pendingNewGamesCount ?? fresh.pendingNewGamesCount })));
-      }).catch((refreshError: unknown) => console.warn("Showing the saved copy of your profile:", refreshError));
+      const known = JSON.stringify(seen?.profile);
+      remember(userId, { profile: value });
+      if (active && known !== JSON.stringify(value)) startTransition(() => setProfile(value));
     }).catch((loadError: unknown) => {
       if (active) setError(loadError instanceof Error ? loadError.message : String(loadError));
     });

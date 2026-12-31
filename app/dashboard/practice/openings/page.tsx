@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { auth } from "@/lib/ui/session";
@@ -16,10 +17,11 @@ export default function PracticeOpeningsPage() {
 
 async function OpeningsPageContent() {
   const userId = getSessionUserId(await auth());
+  const source = await resolveSourceFilter();
   if (!userId) return <p className="text-sm text-ink-2">Sign in to see your openings.</p>;
   const [openings, breadth] = await Promise.all([
-    getOpeningsData(userId),
-    getOpeningBreadth(userId),
+    getOpeningsData(userId, source),
+    getOpeningBreadth(userId, source),
   ]);
 
   return (

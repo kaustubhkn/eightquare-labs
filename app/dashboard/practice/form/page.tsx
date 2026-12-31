@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
 import { Suspense } from "react";
 import { auth } from "@/lib/ui/session";
 import { getSessionUserId } from "@/lib/auth/session";
@@ -26,15 +27,16 @@ export default function PracticeFormPage() {
 
 async function FormPageContent() {
   const userId = getSessionUserId(await auth());
+  const source = await resolveSourceFilter();
   if (!userId) return <p className="text-sm text-ink-2">Sign in to see your form.</p>;
 
   const [data, cpLossTrend, mostExpensiveMove, comebackIndex, blunderHour, ambientPace] = await Promise.all([
-    getDashboardData(userId),
-    getSelfCpLossTrend(userId),
-    getMostExpensiveMove(userId),
-    getComebackIndex(userId),
-    getBlunderHourStats(userId),
-    getAmbientPaceAggregate(userId),
+    getDashboardData(userId, source),
+    getSelfCpLossTrend(userId, source),
+    getMostExpensiveMove(userId, source),
+    getComebackIndex(userId, source),
+    getBlunderHourStats(userId, source),
+    getAmbientPaceAggregate(userId, new Date(), source),
   ]);
   if (!data) return <p className="text-sm text-ink-2">Your account record is not available yet. Try refreshing after signing in.</p>;
 

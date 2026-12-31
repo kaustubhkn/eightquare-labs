@@ -166,6 +166,9 @@ Set these under Project configuration, Environment variables:
 | `AUTH_SECRET` | A long random value. Changing it signs everyone out |
 | `CRON_SECRET` | Another long random value |
 | `LICHESS_CLIENT_ID` | Any name for your site. Lichess does not require registration |
+| `NEXTAUTH_URL` | The full address of the site. Links in emails start with it |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. Adds "Continue with Google" to the sign-in page |
+| `RESEND_API_KEY`, `EMAIL_FROM` | Optional. Adds sign-in by email link. Without a key it is off, except in development |
 
 When you add a Prisma migration, copy it to `netlify/database/migrations` as well. The build stops if you forget.
 

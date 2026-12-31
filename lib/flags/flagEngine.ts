@@ -1,5 +1,6 @@
 import type { MoveFeature, PlayerProfile, WeaknessProfile, GameEval, EvalPoint, FlaggedMove } from "@/types";
-import { checkCausality } from "./causality";
+import { checkCausality, moverScore } from "./causality";
+import { toPlayerPerspective } from "@/lib/eval/toPlayerPerspective";
 
 // Used by opponent timing analytics; it is deliberately not a gate for
 // flagging this account's own objective evaluation losses.
@@ -19,18 +20,76 @@ const CASCADE_MAX_LENGTH = 4;
 const CASCADE_PER_MOVE_MIN_CP_LOSS = 50;
 const CASCADE_TOTAL_MIN_CP_LOSS = 250;
 
+// A move played from an already-lost position did not lose the game — the
+// game was lost earlier. Flagging it adds noise, not signal.
+const LOST_POSITION_CP = -400;
+
+// A move that leaves the player clearly winning did not change the outcome —
+// "you were +5 and ended +4" is not a flag. Mate transitions are exempt:
+// giving up a forced mate is flag-worthy even in a won position.
+const STILL_WINNING_CP = 250;
+
+// Tactical positions whipsaw: single-PV evals swing several pawns between
+// consecutive plies, so a "loss" smaller than the position's own noise floor
+// is indistinguishable from misevaluation.
+const VOLATILITY_WINDOW_PLIES = 6;
+
+function preMoveScore(evalPoint: EvalPoint): number | null {
+  if (evalPoint.cpBefore !== null) return evalPoint.cpBefore;
+  if (evalPoint.mateBefore !== null) return evalPoint.mateBefore > 0 ? 100_000 : -100_000;
+  return null;
+}
+
+function isAlreadyLost(evalPoint: EvalPoint | undefined): boolean {
+  if (!evalPoint) return false;
+  const score = preMoveScore(evalPoint);
+  return score !== null && score <= LOST_POSITION_CP;
+}
+
 export function flagMoves(
   moveFeatures: MoveFeature[],
   profile: PlayerProfile,
   weaknessProfile: WeaknessProfile,
   gameEval: GameEval,
-  playerColor: "white" | "black"
+  playerColor: "white" | "black",
+  gameResult?: "win" | "loss" | "draw" | null
 ): FlaggedMove[] {
   // Phase-only buckets are not specific enough to justify recurring-pattern labels.
   void weaknessProfile;
-  void profile;
   const individualFlags: FlaggedMove[] = [];
   const evalByPly = new Map(gameEval.points.map((p) => [p.ply, p]));
+
+  // Player-perspective score after each ply — used for the outcome gate
+  // (still winning?) and the volatility gate (is this drop bigger than the
+  // position's own eval noise?).
+  const playerScoreAfter = new Map<number, number>();
+  for (const point of gameEval.points) {
+    const score = moverScore(point.cpAfter, point.mateAfter);
+    if (score !== null) playerScoreAfter.set(point.ply, toPlayerPerspective(score, point.ply, playerColor));
+  }
+  const sortedScores = [...playerScoreAfter.entries()].sort((a, b) => a[0] - b[0]);
+  const swings = sortedScores.slice(1).map((entry, i) => ({
+    ply: entry[0],
+    delta: Math.abs(entry[1] - sortedScores[i][1]),
+  }));
+  // Swings at the player's own plies carry the signal being measured — the
+  // noise floor is built from opponent moves only, whose eval swings reflect
+  // the position's intrinsic tactical volatility.
+  const ownPlies = new Set(
+    gameEval.points
+      .filter((p) => (p.ply % 2 === 0 ? "white" : "black") === playerColor)
+      .map((p) => p.ply),
+  );
+  const localVolatility = (ply: number): number => {
+    let max = 0;
+    for (const swing of swings) {
+      if (ownPlies.has(swing.ply)) continue;
+      if (swing.ply >= ply - VOLATILITY_WINDOW_PLIES && swing.ply <= ply + VOLATILITY_WINDOW_PLIES) {
+        max = Math.max(max, swing.delta);
+      }
+    }
+    return max;
+  };
 
   // Do not report "by the end of the game" conclusions from partial evals.
   const expectedPlyCount = moveFeatures.reduce((max, move) => Math.max(max, move.ply + 1), 0);
@@ -55,23 +114,66 @@ export function flagMoves(
 
     const causality = checkCausality(gameEval, move.ply, playerColor);
     if (!causality.heldToEnd) continue;
+    if (isAlreadyLost(evalPoint)) continue;
+
+    // Outcome gate: cp-loss flags require the position to have actually gotten
+    // worse for the player — a drop that leaves them clearly winning changed
+    // nothing. Mate transitions are exempt (cpLoss is null for those anyway).
+    if (cpLoss !== null) {
+      const afterScore = playerScoreAfter.get(move.ply);
+      if (afterScore !== undefined && afterScore >= STILL_WINNING_CP) continue;
+      // Won-game gate: in a game the player won, a "loss" that still left
+      // them better (or level) never mattered — the result was never in
+      // doubt. Only moves that actually turned the position against them
+      // are worth flagging.
+      if (gameResult === "win" && afterScore !== undefined && afterScore >= 0) continue;
+      // Volatility gate: the drop must exceed the position's own eval noise —
+      // in whipsawing tactical positions a sub-noise "loss" is misevaluation.
+      if (cpLoss <= localVolatility(move.ply)) continue;
+    }
 
     // Timing is descriptive context, never an eligibility gate or a claim
     // about the player's mental state. A flagged move stays flaggable when
     // clocks are absent, the profile is sparse, or the move was very fast.
+    // The ratio is still recorded so the UI can mark rushed decisions.
+    const phaseAvgSec = profile.avgMoveTimeSecByPhase?.[move.gamePhase] ?? null;
+    const timeRatio = move.timeSpentSec !== null && phaseAvgSec !== null && phaseAvgSec > 0
+      ? move.timeSpentSec / phaseAvgSec
+      : 1;
     individualFlags.push(buildFlag(
-      move, 1, 0, cpLoss, causality, "decision_error", null, evalConfidence, mateBefore, mateAfter,
+      move, timeRatio, phaseAvgSec ?? 0, cpLoss, causality, "decision_error", null, evalConfidence, mateBefore, mateAfter,
     ));
   }
 
-  const cascades = detectTiltCascades(moveFeatures, evalByPly, playerColor, gameEval);
+  const cascades = detectTiltCascades(moveFeatures, evalByPly, playerColor, gameEval, {
+    scoreAfter: (ply) => playerScoreAfter.get(ply),
+    volatility: (ply) => localVolatility(ply),
+    gameResult,
+  });
   // A cascade is a summary of the included individual losses, not an extra
   // duplicate event at its final ply.
   const cascadeRanges = cascades.map((flag) => flag.cascadeMeta!).filter(Boolean);
   const standalone = individualFlags.filter((flag) => !cascadeRanges.some((range) =>
     flag.ply >= range.startPly && flag.ply <= range.startPly + range.sequenceLength * 2 - 2
   ));
-  return [...standalone, ...cascades].sort((a, b) => (b.cpLoss ?? 0) - (a.cpLoss ?? 0));
+  return [...dedupeAdjacentMoves(standalone), ...cascades].sort((a, b) => (b.cpLoss ?? 0) - (a.cpLoss ?? 0));
+}
+
+/**
+ * Two decision_error flags on consecutive own moves (2 plies apart) describe
+ * one collapse, not two mistakes — keep only the larger loss.
+ */
+function dedupeAdjacentMoves(flags: FlaggedMove[]): FlaggedMove[] {
+  const out: FlaggedMove[] = [];
+  for (const flag of [...flags].sort((a, b) => a.ply - b.ply)) {
+    const prev = out[out.length - 1];
+    if (prev && flag.flagType === "decision_error" && prev.flagType === "decision_error" && flag.ply - prev.ply === 2) {
+      if ((flag.cpLoss ?? 0) > (prev.cpLoss ?? 0)) out[out.length - 1] = flag;
+      continue;
+    }
+    out.push(flag);
+  }
+  return out;
 }
 
 /**
@@ -129,7 +231,12 @@ function detectTiltCascades(
   moveFeatures: MoveFeature[],
   evalByPly: Map<number, EvalPoint>,
   playerColor: "white" | "black",
-  gameEval: GameEval
+  gameEval: GameEval,
+  gates: {
+    scoreAfter: (ply: number) => number | undefined;
+    volatility: (ply: number) => number;
+    gameResult?: "win" | "loss" | "draw" | null;
+  }
 ): FlaggedMove[] {
   const ownMoves = moveFeatures
     .filter((m) => m.color === playerColor)
@@ -159,7 +266,16 @@ function detectTiltCascades(
       const firstMove = ownMoves[i];
       const lastMove = ownMoves[runEnd - 1];
       const causality = checkCausality(gameEval, firstMove.ply, playerColor);
-      if (causality.heldToEnd) {
+      const afterScore = gates.scoreAfter(lastMove.ply);
+      const stillWinning = afterScore !== undefined && afterScore >= STILL_WINNING_CP;
+      // Won-game gate, same rule as single flags: a cascade in a won game
+      // only matters if the run actually left the player worse.
+      const wonButSafe = gates.gameResult === "win" && afterScore !== undefined && afterScore >= 0;
+      // Same noise floor as single flags: the run's total must exceed the
+      // position's own eval swings (opponent moves only — own plies are
+      // excluded inside localVolatility since they carry the signal).
+      const noisy = totalLoss <= gates.volatility(lastMove.ply);
+      if (causality.heldToEnd && !isAlreadyLost(evalByPly.get(firstMove.ply)) && !stillWinning && !wonButSafe && !noisy) {
         flagged.push(
           buildCascadeFlag(lastMove, ownMoves[i].ply, runLength, Math.round(totalLoss), causality)
         );

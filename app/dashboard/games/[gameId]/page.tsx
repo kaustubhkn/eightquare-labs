@@ -86,6 +86,7 @@ async function SavedGamePageContent({ params, searchParams }: SavedGamePageProps
     timeSpentSec: flag.timeSpentSec,
     phaseAvgSec: flag.phaseAvgSec,
     gamePhase: flag.gamePhase,
+    findability: flag.findability as { rank: number | null; probability: number; model?: string } | null,
     patternDescription: flag.matchedWeaknessId ? patternDescriptionById.get(flag.matchedWeaknessId) ?? null : null,
   }));
   const gameSummary = summarizeGame(moves, flags);

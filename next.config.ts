@@ -23,8 +23,30 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  // Loads its own WebAssembly from its folder, which bundling breaks.
+  serverExternalPackages: ["onnxruntime-web"],
+  // Files the tracer picks up from the same folders but the server never opens.
+  // Together they are larger than hosts allow for one function.
+  outputFileTracingExcludes: {
+    "/**": [
+      "./node_modules/stockfish/bin/stockfish-19.*",
+      "./node_modules/stockfish/bin/stockfish-19-single.*",
+      "./node_modules/stockfish/bin/stockfish-19-asm.js",
+      "./node_modules/stockfish/bin/stockfish-19-lite.*",
+      "./public/models/maia4all_*",
+      "./node_modules/@prisma/client/runtime/query_*wasm*",
+    ],
+  },
   outputFileTracingIncludes: {
     "/**": ["./node_modules/.prisma/client/*.node", "./node_modules/.prisma/client/schema.prisma"],
+    "/api/{cron,eval}/**": [
+      "./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
+      "./node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+    ],
+    "/api/cron/**": [
+      "./node_modules/stockfish/bin/stockfish-19-lite-single.js",
+      "./node_modules/stockfish/bin/stockfish-19-lite-single.wasm",
+    ],
     "/api/stockfish/*": [
       "./node_modules/stockfish/bin/stockfish-19-lite-single.js",
       "./node_modules/stockfish/bin/stockfish-19-lite-single.wasm",

@@ -13,7 +13,7 @@ type Args = {
 type Relation = { table: string; many: boolean; on: [local: string, foreign: string] };
 
 const RELATIONS: Record<string, Record<string, Relation>> = {
-  user: { games: { table: "game", many: true, on: ["id", "userId"] } },
+  user: { games: { table: "game", many: true, on: ["id", "userId"] }, chessAccounts: { table: "chessAccount", many: true, on: ["id", "userId"] } },
   game: {
     user: { table: "user", many: false, on: ["userId", "id"] },
     eval: { table: "gameEval", many: false, on: ["id", "gameId"] },

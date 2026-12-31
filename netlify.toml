@@ -13,11 +13,17 @@
 # The worker starts Stockfish as its own process and talks to Postgres through
 # Prisma's engine. Both are files on disk, so they are listed here.
 [functions."analyse-queue"]
-  external_node_modules = ["@prisma/client"]
+  external_node_modules = ["@prisma/client", "onnxruntime-web"]
   included_files = [
     "node_modules/.prisma/client/**",
     "node_modules/@prisma/client/**",
     "node_modules/stockfish/package.json",
     "node_modules/stockfish/bin/stockfish-19-lite-single.js",
     "node_modules/stockfish/bin/stockfish-19-lite-single.wasm",
+    "node_modules/onnxruntime-web/package.json",
+    "node_modules/onnxruntime-web/dist/ort.node.min.*",
+    "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
+    "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+    "public/models/maia2_rapid_fp16.onnx",
+    "public/data/move_vocab.json",
   ]

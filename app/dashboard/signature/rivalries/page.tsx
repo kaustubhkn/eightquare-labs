@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { auth } from "@/lib/ui/session";
@@ -15,8 +16,9 @@ export default function SignatureRivalriesPage() {
 
 async function RivalriesPageContent() {
   const userId = getSessionUserId(await auth());
+  const source = await resolveSourceFilter();
   if (!userId) return <p className="text-sm text-ink-2">Sign in to see your rivalries.</p>;
-  const rivalries = await getRivalriesList(userId);
+  const rivalries = await getRivalriesList(userId, source);
   return <div className="space-y-6">
     <PageHeader title="Rivalries" description="Opponents who have beaten you more than once. Only you can see this." />
     {rivalries.length === 0 ? <p className="border-y border-line py-14 text-sm text-ink-2">Nobody has beaten you twice yet.</p> : <ol className="divide-y divide-line border-y border-line">

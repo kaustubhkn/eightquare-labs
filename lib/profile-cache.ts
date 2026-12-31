@@ -21,6 +21,9 @@ type NewGamesResponse = {
   lastGameTimestamp: number | null;
 };
 
+const newGamesChecksInFlight = new Map<string, Promise<NewGamesResponse>>();
+const backgroundNewGamesChecksInFlight = new Set<string>();
+
 function requireBrowser(): void {
   if (typeof window === "undefined" || typeof indexedDB === "undefined") {
     throw new Error("Profile cache is only available in a browser.");
@@ -132,31 +135,60 @@ function reportBackgroundError(error: unknown): void {
   window.dispatchEvent(new CustomEvent(PROFILE_CACHE_ERROR_EVENT, { detail: { message } }));
 }
 
+function checkForNewGamesInBackground(userId: string): void {
+  if (backgroundNewGamesChecksInFlight.has(userId)) return;
+  backgroundNewGamesChecksInFlight.add(userId);
+  void Promise.resolve()
+    .then(() => checkForNewGames(userId))
+    .catch(reportBackgroundError)
+    .finally(() => backgroundNewGamesChecksInFlight.delete(userId));
+}
+
 /**
- * Returns IndexedDB data immediately when available. A database miss is
- * rehydrated from Postgres before it is cached; the Lichess freshness check
- * never blocks the profile render.
+ * Postgres is the source of truth — flags and evals change constantly, so a
+ * cached profile would otherwise show stale (or empty) analysis forever.
+ * IndexedDB is only the offline fallback when the API is unreachable.
  */
 export async function loadProfile(userId: string): Promise<UserProfileCache> {
   if (!userId.trim()) throw new Error("A user ID is required to load a profile.");
   requireBrowser();
 
-  const cached = await readProfileCache(userId);
-  if (cached) {
-    void checkForNewGames(userId).catch(reportBackgroundError);
-    return cached;
+  try {
+    const profile = await readPostgresProfile(userId);
+    await saveProfileCache(profile).catch(() => {});
+    checkForNewGamesInBackground(userId);
+    return profile;
+  } catch (postgresError) {
+    const cached = await readProfileCache(userId).catch(() => null);
+    if (cached) {
+      checkForNewGamesInBackground(userId);
+      return cached;
+    }
+    throw postgresError;
   }
-
-  const profile = await readPostgresProfile(userId);
-  await saveProfileCache(profile);
-  void checkForNewGames(userId).catch(reportBackgroundError);
-  return profile;
 }
 
-export async function checkForNewGames(userId: string): Promise<NewGamesResponse> {
+export function checkForNewGames(userId: string): Promise<NewGamesResponse> {
   if (!userId.trim()) throw new Error("A user ID is required to check for new games.");
   requireBrowser();
 
+  const existingCheck = newGamesChecksInFlight.get(userId);
+  if (existingCheck) return existingCheck;
+
+  const check = requestNewGamesCheck(userId);
+  newGamesChecksInFlight.set(userId, check);
+  void check.then(
+    () => {
+      if (newGamesChecksInFlight.get(userId) === check) newGamesChecksInFlight.delete(userId);
+    },
+    () => {
+      if (newGamesChecksInFlight.get(userId) === check) newGamesChecksInFlight.delete(userId);
+    },
+  );
+  return check;
+}
+
+async function requestNewGamesCheck(userId: string): Promise<NewGamesResponse> {
   const response = await fetch("/api/profile-cache/check", { cache: "no-store" });
   if (!response.ok) throw await responseError(response, "Could not check for new Lichess games.");
   const payload: unknown = await response.json();
@@ -302,7 +334,7 @@ export async function syncProfile(userId: string): Promise<UserProfileCache> {
       throw new Error(`Game ${game.id} did not receive complete depth-16 analysis.`);
     }
     const moveFeatures = extractMoveFeatures(game);
-    const flags = flagMoves(moveFeatures, emptyProfile, emptyWeaknessProfile, gameEval, game.playerColor);
+    const flags = flagMoves(moveFeatures, emptyProfile, emptyWeaknessProfile, gameEval, game.playerColor, game.result);
     await pushEvaluation(game.id, gameEval, moveFeatures, flags, playerProfile);
   }
 
@@ -330,7 +362,7 @@ export function connectLichess(callbackUrl = "/dashboard/home") {
   return signIn("lichess", { callbackUrl });
 }
 
-export async function analyzePgn(pgnText: string): Promise<PgnSessionResult> {
+export async function analyzePgn(pgnText: string, playerColor: "white" | "black" = "white"): Promise<PgnSessionResult> {
   if (!pgnText.trim()) throw new Error("Paste a PGN game to analyze.");
   requireBrowser();
 
@@ -345,11 +377,14 @@ export async function analyzePgn(pgnText: string): Promise<PgnSessionResult> {
   const headers = Object.fromEntries(
     Object.entries(chess.getHeaders()).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
   );
-  const result = headers.Result === "1-0" ? "win" : headers.Result === "0-1" ? "loss" : "draw";
+  const whiteResult = headers.Result === "1-0" ? "win" : headers.Result === "0-1" ? "loss" : "draw";
+  const result = playerColor === "white"
+    ? whiteResult
+    : whiteResult === "win" ? "loss" : whiteResult === "loss" ? "win" : "draw";
   const id = `pgn-${crypto.randomUUID()}`;
   const parsedGame: ParsedGame = {
     id,
-    playerColor: "white",
+    playerColor,
     opponentUsername: "PGN opponent",
     opponentRating: null,
     playerRating: null,
@@ -399,13 +434,15 @@ export async function analyzePgn(pgnText: string): Promise<PgnSessionResult> {
     builtAt: Date.now(),
   };
   const flaggedMoments = (["white", "black"] as const).flatMap((color) =>
-    flagMoves(moveFeatures, neutralProfile, neutralWeakness, gameEval, color),
+    flagMoves(moveFeatures, neutralProfile, neutralWeakness, gameEval, color,
+      color === playerColor ? result : result === "win" ? "loss" : result === "loss" ? "win" : "draw"),
   );
   const sessionResult: PgnSessionResult = {
     version: 2,
     id,
     pgn: pgnText,
     headers,
+    playerColor,
     moves,
     gameEval,
     flaggedMoments,
@@ -433,9 +470,12 @@ export function loadPgnSession(): PgnSessionResult | null {
     !Array.isArray(parsed.moves) ||
     !isRecord(parsed.gameEval) ||
     !Array.isArray(parsed.flaggedMoments) ||
-    typeof parsed.analyzedAt !== "number"
+    typeof parsed.analyzedAt !== "number" ||
+    (parsed.playerColor !== undefined && parsed.playerColor !== "white" && parsed.playerColor !== "black")
   ) {
     throw new Error("The saved PGN session has an invalid shape.");
   }
-  return parsed as unknown as PgnSessionResult;
+  const session = parsed as unknown as PgnSessionResult;
+  session.playerColor ??= "white";
+  return session;
 }

@@ -77,7 +77,13 @@ One curve and three lengths, all in `app/globals.css`: 140ms for touch, 260ms fo
 
 ## Where the backend begins
 
-No server or engine file was changed. What the interface needs on top lives in files of its own:
+The engine, sync and analysis are the team's, taken from the `NoAI` branch. Three things were corrected there:
+
+- `lib/email/magicLink.ts`: without a mail key, a public site handed the sign-in link to whoever asked for it. It now refuses.
+- `app/api/account/email`: attached an address nobody had confirmed. It is off in production until it sends a confirmation link.
+- `prisma/migrations/20261231000000_email_login_and_findability`: creates a table and a column the schema had but no migration did.
+
+What the interface needs on top lives in files of its own:
 
 | File | Why |
 | --- | --- |

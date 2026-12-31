@@ -3,14 +3,16 @@
 import { useState } from "react";
 import { signOut } from "next-auth/react";
 import Button from "@/components/ui/Button";
+import BindEmail from "@/components/dashboard/BindEmail";
 import SectionHead from "@/components/ui/SectionHead";
 import ThemeToggle from "@/components/ui/ThemeToggle";
 
-export default function AccountActions() {
+export default function AccountActions({ email, canAddEmail }: { email: string | null; canAddEmail: boolean }) {
   const [leaving, setLeaving] = useState(false);
   return <section>
-    <SectionHead title="This device" />
+    <SectionHead title="Settings" />
     <div className="mt-4 divide-y divide-line border-y border-line text-sm">
+      {email ? <div className="min-h-16 py-3"><span className="block font-medium">Email</span><span className="text-ink-2">{email}</span></div> : canAddEmail && <BindEmail />}
       <div className="flex min-h-16 items-center justify-between gap-6 py-2">
         <span><span className="block font-medium">Light or dark</span><span className="text-ink-2">Follows your device until you choose.</span></span>
         <ThemeToggle />

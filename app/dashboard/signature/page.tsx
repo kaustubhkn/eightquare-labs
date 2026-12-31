@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { auth } from "@/lib/ui/session";
@@ -22,10 +23,11 @@ export default function SignaturePage() {
 
 async function SignaturePageContent() {
   const userId = getSessionUserId(await auth());
+  const source = await resolveSourceFilter();
   const [data, patterns, records] = await Promise.all([
-    userId ? getDashboardData(userId) : Promise.resolve(null),
-    userId ? getPatternsData(userId) : Promise.resolve(null),
-    userId ? getPersonalRecords(userId) : Promise.resolve(null),
+    userId ? getDashboardData(userId, source) : Promise.resolve(null),
+    userId ? getPatternsData(userId, source) : Promise.resolve(null),
+    userId ? getPersonalRecords(userId, source) : Promise.resolve(null),
   ]);
 
   if (!data || !patterns || !records) {

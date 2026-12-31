@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
+import { gameSourceWhere } from "@/lib/dashboard/sourceFilter";
 import Link from "next/link";
 import { Suspense } from "react";
 import { auth } from "@/lib/ui/session";
@@ -23,11 +25,13 @@ export default function PracticePage() {
 async function DashboardPageContent() {
   const session = await auth();
   const userId = getSessionUserId(session);
+  const source = await resolveSourceFilter();
   if (!userId) return <p className="text-sm text-ink-2">Sign in to continue.</p>;
 
   const [recentGame, progress, nearMisses] = await Promise.all([
     prisma.game.findFirst({
       where: {
+        ...gameSourceWhere(source),
         userId,
         OR: [
           { playerColor: "white", flags: { some: { color: "white" } } },
@@ -37,7 +41,7 @@ async function DashboardPageContent() {
       orderBy: [{ lichessCreatedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
       select: { id: true },
     }),
-    getSparQueue(userId),
+    getSparQueue(userId, 8, source),
     getNearMisses(userId),
   ]);
   const moment = recentGame ? await getGhostMoment(userId, recentGame.id) : null;

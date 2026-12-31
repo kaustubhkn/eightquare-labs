@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/ui/session";
@@ -22,9 +23,10 @@ export default function SignatureRivalryDetailPage(props: RivalryDetailPageProps
 async function RivalryDetailPageContent({ params }: RivalryDetailPageProps) {
   const [{ opponentUsername }, session] = await Promise.all([params, auth()]);
   const userId = getSessionUserId(session);
+  const source = await resolveSourceFilter();
   if (!userId) notFound();
   if (!/^[a-zA-Z0-9_-]{1,30}$/.test(opponentUsername)) notFound();
-  const detail = await getRivalryDetail(userId, opponentUsername);
+  const detail = await getRivalryDetail(userId, opponentUsername, source);
   if (!detail) notFound();
 
   return <div className="space-y-12">

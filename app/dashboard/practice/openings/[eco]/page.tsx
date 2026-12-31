@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/ui/session";
@@ -20,9 +21,10 @@ export default function PracticeOpeningDrilldownPage(props: OpeningDrilldownPage
 async function OpeningDrilldownPageContent({ params }: OpeningDrilldownPageProps) {
   const [{ eco }, session] = await Promise.all([params, auth()]);
   const userId = getSessionUserId(session);
+  const source = await resolveSourceFilter();
   if (!userId) notFound();
   if (!/^[A-E]\d{2}$/i.test(eco)) notFound();
-  const data = await getOpeningDrilldown(userId, eco.toUpperCase());
+  const data = await getOpeningDrilldown(userId, eco.toUpperCase(), source);
   if (!data) notFound();
   const initialNode = data.dangerMove ?? data.nodes[0] ?? null;
 

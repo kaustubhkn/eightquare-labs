@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
 import Link from "next/link";
 import { Suspense } from "react";
 import { auth } from "@/lib/ui/session";
@@ -22,10 +23,11 @@ export default function SignaturePatternsPage() {
 async function PatternsPageContent() {
   const session = await auth();
   const userId = getSessionUserId(session);
+  const source = await resolveSourceFilter();
   if (!userId) return <EmptyState />;
   const [data, patternProgress] = await Promise.all([
-    getPatternsData(userId),
-    getPatternProgressDeltas(userId),
+    getPatternsData(userId, source),
+    getPatternProgressDeltas(userId, source),
   ]);
 
   return (

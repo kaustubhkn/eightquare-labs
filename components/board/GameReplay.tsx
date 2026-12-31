@@ -39,6 +39,7 @@ interface ReplayFlag {
   phaseAvgSec: number;
   gamePhase: string;
   patternDescription: string | null;
+  findability?: { rank: number | null; probability: number; model?: string } | null;
 }
 
 export default function GameReplay({
@@ -56,6 +57,7 @@ export default function GameReplay({
   initialFen,
   pgn,
   showSparControls = true,
+  persistSparResolution = true,
 }: {
   gameId: string;
   moves: string[];
@@ -71,6 +73,8 @@ export default function GameReplay({
   initialFen?: string;
   pgn?: string;
   showSparControls?: boolean;
+  /** Off for games that are not in the player's account. */
+  persistSparResolution?: boolean;
 }) {
   const replayMoves = useMemo(() => {
     if (!pgn) return moves;
@@ -154,6 +158,18 @@ export default function GameReplay({
   // The explanation covers both sides of the mistake: the decision, and the
   // position right after it was played.
   const shownFlag = currentFlag ?? flagsByPly.get(ply - 1);
+  const betterMove = useMemo(() => {
+    const uci = shownFlag ? evalPoints.find((point) => point.ply === shownFlag.ply)?.bestMoveUci : null;
+    if (!shownFlag || !uci) return null;
+    const chess = new Chess(initialFen);
+    try {
+      for (const san of replayMoves.slice(0, shownFlag.ply)) chess.move(san);
+      const san = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san;
+      return san === shownFlag.san ? null : san;
+    } catch {
+      return null;
+    }
+  }, [evalPoints, initialFen, replayMoves, shownFlag]);
   const flagBeforeCp = shownFlag ? curve[shownFlag.ply] ?? null : null;
   const flagAfterCp = shownFlag ? curve[shownFlag.ply + 1] ?? null : null;
   const moveRows = useMemo(() => Array.from({ length: Math.ceil(replayMoves.length / 2) }, (_, row) => row), [replayMoves.length]);
@@ -239,7 +255,7 @@ export default function GameReplay({
           humanRating={humanRating}
           opponentUsername={opponentUsername}
           effectiveRatingFires={effectiveRatingFires}
-          resolution={currentFlag ? { gameId, ply: currentFlag.ply } : null}
+          resolution={persistSparResolution && currentFlag ? { gameId, ply: currentFlag.ply } : null}
           autoStart
           prewarmMaia={showSparControls}
           prewarmMimic={showSparControls}
@@ -267,6 +283,7 @@ export default function GameReplay({
             {flagBeforeCp !== null && flagAfterCp !== null && <p className="notation shrink-0 text-base"><span className="sr-only">Evaluation went from </span>{formatPawns(flagBeforeCp)}<span aria-hidden="true" className="mx-1.5 text-ink-3">→</span><span className="sr-only"> to </span><span className={severityText(shownFlag.severity)}>{formatPawns(flagAfterCp)}</span></p>}
           </div>
           <p className="mt-2 text-sm text-ink-2">{shownFlag.explanation}</p>
+          {betterMove && <p className="mt-2 text-sm"><span className="notation font-semibold">{betterMove}</span> was better.{shownFlag.findability?.rank ? <span className="text-ink-2"> {shownFlag.findability.rank === 1 ? "Most players at your level find it." : shownFlag.findability.rank <= 3 ? "Players at your level often find it." : "It is hard to find at your level."}</span> : null}</p>}
           {shownFlag.timeSpentSec > 0 && shownFlag.phaseAvgSec > 0 && <LiveGameContext phase={shownFlag.gamePhase} timeSpentSec={shownFlag.timeSpentSec} phaseAvgSec={shownFlag.phaseAvgSec} opponentUsername={opponentUsername} />}
           {shownFlag.patternDescription && <p className="mt-2 text-sm text-ink-2">This matches a mistake you repeat: {shownFlag.patternDescription}.</p>}
           {(shownFlag.evalConfidence === "degraded" || shownFlag.evalConfidence === "degraded_mate_only") && <p className="mt-2 text-xs text-ink-3">Based on a quick, shallower analysis. Treat it as a hint.</p>}

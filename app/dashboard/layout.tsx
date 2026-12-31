@@ -1,6 +1,11 @@
 import { Suspense, type ReactNode } from "react";
 import { auth } from "@/lib/ui/session";
 import { redirect } from "next/navigation";
+import { getSessionUserId } from "@/lib/auth/session";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
+import { prisma } from "@/lib/prisma";
+import AutoSyncOnBind from "@/components/dashboard/AutoSyncOnBind";
+import SourceFilter from "@/components/dashboard/SourceFilter";
 import { LeftRail } from "@/components/dashboard/LeftRail";
 import PageTransition from "@/components/dashboard/PageTransition";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
@@ -21,11 +26,23 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
 }
 
 async function AccountName() {
-  return (await auth())?.user?.name ?? null;
+  return await (async () => { const user = (await auth())?.user; return user?.username ?? user?.name ?? null; })();
 }
 
 async function AuthenticatedDashboard({ children }: { children: ReactNode }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  return children;
+  const userId = getSessionUserId(session);
+  const [accounts, user, source] = await Promise.all([
+    userId ? prisma.chessAccount.findMany({ where: { userId, isVerified: true }, select: { provider: true, backfillComplete: true } }) : [],
+    userId ? prisma.user.findUnique({ where: { id: userId }, select: { historyBackfillComplete: true, lichessId: true } }) : null,
+    resolveSourceFilter(),
+  ]);
+  // An import that has not finished picks up where it left off.
+  const importing = accounts.length > 0 ? accounts.some((account) => !account.backfillComplete) : Boolean(user?.lichessId && !user.historyBackfillComplete);
+  return <>
+    <Suspense fallback={null}><AutoSyncOnBind needed={importing} /></Suspense>
+    {accounts.length > 1 && <SourceFilter initial={source} />}
+    {children}
+  </>;
 }

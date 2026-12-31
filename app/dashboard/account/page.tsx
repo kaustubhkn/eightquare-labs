@@ -8,7 +8,8 @@ import { prisma } from "@/lib/prisma";
 import AccountActions from "@/components/dashboard/AccountActions";
 import AnalysisPanel from "@/components/dashboard/AnalysisPanel";
 import DashboardPageFallback from "@/components/dashboard/DashboardPageFallback";
-import HistoryPreferences from "@/components/dashboard/HistoryPreferences";
+import ChessAccounts from "@/components/dashboard/ChessAccounts";
+import ImportGame from "@/components/dashboard/ImportGame";
 import { SyncPanel } from "@/components/dashboard/SyncPanel";
 import PageHeader from "@/components/ui/PageHeader";
 import SectionHead from "@/components/ui/SectionHead";
@@ -22,10 +23,11 @@ export default function AccountPage() {
 async function AccountPageContent() {
   const userId = getSessionUserId(await auth());
   if (!userId) redirect("/login");
-  const [user, totalGames, analysedGames] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId }, select: { username: true, lastSyncedAt: true } }),
+  const [user, totalGames, analysedGames, accounts] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { username: true, email: true } }),
     prisma.game.count({ where: { userId } }),
     prisma.game.count({ where: { userId, eval: { isNot: null } } }),
+    prisma.chessAccount.findMany({ where: { userId }, select: { provider: true, username: true, isVerified: true } }),
   ]);
   if (!user) return <p className="text-sm text-ink-2">Your account is still being set up. Refresh in a moment.</p>;
 
@@ -41,10 +43,11 @@ async function AccountPageContent() {
           <SyncPanel initialTotalGames={totalGames} />
           <AnalysisPanel userId={userId} waiting={totalGames - analysedGames} />
         </div>
-        <HistoryPreferences />
+        {!isDemoMode && <ChessAccounts accounts={accounts} />}
       </div>
+      <div className="mt-6"><ImportGame /></div>
     </section>
 
-    <AccountActions />
+    <AccountActions email={user.email} canAddEmail={!isDemoMode && process.env.NODE_ENV !== "production"} />
   </div>;
 }

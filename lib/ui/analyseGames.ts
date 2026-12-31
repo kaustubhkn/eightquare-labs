@@ -129,7 +129,7 @@ export async function analyseSavedGames(userId: string, { signal, onProgress }: 
         throw new Error(`Game ${game.id} did not receive a complete analysis.`);
       }
       const moveFeatures = extractMoveFeatures(game);
-      const flags = flagMoves(moveFeatures, emptyProfile, emptyWeaknessProfile, gameEval, game.playerColor);
+      const flags = flagMoves(moveFeatures, emptyProfile, emptyWeaknessProfile, gameEval, game.playerColor, game.result);
       await pushEvaluation(game.id, gameEval, moveFeatures, flags, playerProfile);
       progress.done++;
     } catch (error) {

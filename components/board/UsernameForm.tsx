@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import Button from "@/components/ui/Button";
 import Toggle from "@/components/ui/Toggle";
 import EntryScreen from "@/components/board/EntryScreen";
-import { signIn } from "next-auth/react";
 
 type Provider = "lichess" | "chesscom" | "both";
 
@@ -33,7 +33,7 @@ export default function UsernameForm({ onSubmit }: {
         <Button type="submit" variant="primary" size="md" className="w-full" disabled={!ready} disabledCursor="default">Review my games</Button>
       </form>
       <p className="mt-6 max-w-sm text-sm text-ink-2">
-        To save your progress, <button type="button" onClick={() => void signIn("lichess", { callbackUrl: "/dashboard/home" })} className="font-medium text-baize underline underline-offset-4">sign in with Lichess</button>.
+        To save your progress, <Link href="/login" className="font-medium text-baize underline underline-offset-4">sign in</Link>. You can also <Link href="/pgn" className="font-medium text-baize underline underline-offset-4">paste one game</Link>.
       </p>
     </EntryScreen>
   );

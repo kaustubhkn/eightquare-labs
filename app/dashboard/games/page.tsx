@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { resolveSourceFilter } from "@/lib/dashboard/sourceFilter.server";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 import { auth } from "@/lib/ui/session";
@@ -32,6 +33,7 @@ export default function GamesPage(props: GamesPageProps) {
 async function GamesPageContent({ searchParams }: GamesPageProps) {
   const [{ page: rawPage, opening: rawOpening, severity: rawSeverity, phase: rawPhase, gameIds: rawGameIds, occurrences: rawOccurrences, occurrenceCount: rawOccurrenceCount }, session] = await Promise.all([searchParams, auth()]);
   const userId = getSessionUserId(session);
+  const source = await resolveSourceFilter();
   if (!userId) return <EmptyState title="Session unavailable" detail="Sign in again to view your saved games." />;
 
   const pageValue = Array.isArray(rawPage) ? rawPage[0] : rawPage;
@@ -63,7 +65,7 @@ async function GamesPageContent({ searchParams }: GamesPageProps) {
   const openingEco = openingValue && /^[A-E]\d{2}$/i.test(openingValue) ? openingValue.toUpperCase() : undefined;
   const severity = severityValue === "low" || severityValue === "medium" || severityValue === "high" ? severityValue : undefined;
   const phase = phaseValue === "opening" || phaseValue === "middlegame" || phaseValue === "endgame" ? phaseValue : undefined;
-  const data = await getGamesData(userId, requestedPage, { openingEco, severity, phase, gameIds });
+  const data = await getGamesData(userId, requestedPage, { openingEco, severity, phase, gameIds }, false, source);
 
   const curves = await getGameCurves(userId, data.games);
 
