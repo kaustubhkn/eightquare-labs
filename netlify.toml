@@ -1,0 +1,23 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  command = "node scripts/netlify-build.mjs"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+
+# The worker starts Stockfish as its own process and talks to Postgres through
+# Prisma's engine. Both are files on disk, so they are listed here.
+[functions."analyse-queue"]
+  external_node_modules = ["@prisma/client"]
+  included_files = [
+    "node_modules/.prisma/client/**",
+    "node_modules/@prisma/client/**",
+    "node_modules/stockfish/package.json",
+    "node_modules/stockfish/bin/stockfish-19-lite-single.js",
+    "node_modules/stockfish/bin/stockfish-19-lite-single.wasm",
+  ]

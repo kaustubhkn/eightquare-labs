@@ -24,6 +24,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   outputFileTracingIncludes: {
+    "/**": ["./node_modules/.prisma/client/*.node", "./node_modules/.prisma/client/schema.prisma"],
     "/api/stockfish/*": [
       "./node_modules/stockfish/bin/stockfish-19-lite-single.js",
       "./node_modules/stockfish/bin/stockfish-19-lite-single.wasm",

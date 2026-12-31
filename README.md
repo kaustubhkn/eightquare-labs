@@ -155,6 +155,22 @@ Open [http://localhost:3000](http://localhost:3000), sign in with Lichess, then 
 
 ### Deploying
 
+#### Netlify
+
+`netlify.toml` holds the build. Publishing creates a Postgres database (`@netlify/database`), applies `netlify/database/migrations`, and starts two functions: `analyse-queue` runs Stockfish on waiting games, and `analyse-schedule` wakes it every six hours.
+
+Set these under Project configuration, Environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `AUTH_SECRET` | A long random value. Changing it signs everyone out |
+| `CRON_SECRET` | Another long random value |
+| `LICHESS_CLIENT_ID` | Any name for your site. Lichess does not require registration |
+
+When you add a Prisma migration, copy it to `netlify/database/migrations` as well. The build stops if you forget.
+
+#### Vercel and other hosts
+
 Set the same environment variables in the deployment environment, change the Lichess callback URL to the deployed `/api/auth/callback/lichess` endpoint, apply Prisma migrations, and configure a scheduler for:
 
 ```text

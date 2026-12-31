@@ -26,6 +26,8 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@netlify/database": "^2.0.6",
+    "@netlify/functions": "^7.1.1",
     "@prisma/client": "^6.19.3",
     "chess.js": "^1.4.0",
     "chessground": "^9.2.1",
